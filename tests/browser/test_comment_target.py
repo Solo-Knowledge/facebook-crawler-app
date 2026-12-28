@@ -143,7 +143,7 @@ async def test_unreadable_post_in_dialog_keeps_its_comments(context: BrowserCont
 
     assert result.posts[0].content is None
     assert result.ids == {"21"}
-    assert result.outcomes == ("UNVERIFIED", "COMPLETE")
+    assert result.outcomes == ("UNVERIFIED", "UNVERIFIED")
 
 
 async def test_feed_neighbours_keep_their_comments(context: BrowserContext) -> None:

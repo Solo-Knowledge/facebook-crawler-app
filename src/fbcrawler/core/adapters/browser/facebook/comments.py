@@ -156,6 +156,9 @@ async def _read_page(
             check_active,
             close_dialogs=target.post is not None,
         )
+    # Without the post, nothing proves that these comments are all of its comments.
+    if not target.post and reading.outcome == "COMPLETE":
+        reading = replace(reading, outcome="UNVERIFIED", stop_reason="POST_UNVERIFIED")
     # The session may have ended while the comments were being opened.
     await _require_ok(page)
 

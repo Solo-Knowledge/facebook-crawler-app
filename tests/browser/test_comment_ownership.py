@@ -159,6 +159,26 @@ async def test_link_in_a_comment_does_not_identify_the_post(
     assert result.outcomes[0] == "UNVERIFIED"
 
 
+@pytest.mark.parametrize("comments", [linking_comment(), "<span>Chưa có bình luận nào</span>"])
+async def test_unreadable_post_never_has_complete_comments(
+    context: BrowserContext, comments: str
+) -> None:
+    post = article(111, comment_filter() + comments, readable=False)
+    result = await refresh(context, page([post]))
+
+    assert result.outcomes == ("UNVERIFIED", "UNVERIFIED")
+    assert result.outcome.stop_reason == "POST_UNVERIFIED"
+    assert result.outcome.observation.stop_reason == "POST_UNVERIFIED"
+
+
+async def test_unreadable_post_keeps_partial_comments(context: BrowserContext) -> None:
+    post = article(111, OWN + button("View 3 more comments"), readable=False)
+    result = await refresh(context, page([post]))
+
+    assert result.outcomes == ("UNVERIFIED", "PARTIAL")
+    assert result.outcome.stop_reason == "EXPAND_BUDGET"
+
+
 async def test_late_replies_are_waited_for(context: BrowserContext) -> None:
     more = '<button onclick="load(this)">Xem 1 câu trả lời</button><i id="end"></i>'
     script = (
