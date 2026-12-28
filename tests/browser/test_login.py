@@ -60,7 +60,11 @@ async def test_login_waits_until_logged_in(context: BrowserContext) -> None:
     await serve(context, HOME, LOGIN_FORM, logged_in=False)
     navigations = record_navigations(context)
     task = start_login(context)
-    await asyncio.sleep(1)
+    async with asyncio.timeout(15):
+        while not navigations:
+            await asyncio.sleep(0.05)
+    # Several polls of the watcher, which must neither finish nor navigate again.
+    await asyncio.sleep(0.5)
     assert not task.done()
     assert navigations == [HOME]
 
