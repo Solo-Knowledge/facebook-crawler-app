@@ -20,6 +20,8 @@ _CLOSE_BUTTONS = (
         'div[aria-modal="true"] button:has-text("Để sau")'
     ),
 )
+_HOLDS_JS = """(button, keep) =>
+    !!button.closest('[role="dialog"], [aria-modal="true"]')?.querySelector(keep)"""
 _SNAPSHOT_JS = """selector => {
     const articles = Array.from(document.querySelectorAll(selector));
     const ids = articles.flatMap(article => Array.from(article.querySelectorAll('a[href]'))
@@ -61,10 +63,15 @@ async def ticks(timeout_ms: int, check_active: Callable[[], None]) -> AsyncItera
         await asyncio.sleep(min(POLL_MS / 1000, remaining))
 
 
-async def dismiss_dialogs(page: Page) -> None:
-    """Close unexpected dialogs or interstitials."""
+async def dismiss_dialogs(page: Page, keep: str | None = None) -> None:
+    """Close unexpected dialogs or interstitials, except those holding a `keep` element."""
     with contextlib.suppress(PlaywrightError):
         for selector in _CLOSE_BUTTONS:
-            button = page.locator(selector).first
-            if await button.is_visible():
-                await button.click(timeout=1000)
+            for button in await page.locator(selector).all():
+                if keep and await button.evaluate(_HOLDS_JS, keep):
+                    continue
+                if await button.is_visible():
+                    await button.click(timeout=1000)
+                # Without `keep` only the first match of each kind is tried.
+                if not keep:
+                    break

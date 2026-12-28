@@ -11,6 +11,7 @@ from uuid import UUID
 
 from playwright.async_api import BrowserContext, Playwright, async_playwright
 
+from fbcrawler.core.adapters.browser.facebook.comments import refresh_comments
 from fbcrawler.core.adapters.browser.facebook.feed import scan_feed
 from fbcrawler.core.adapters.browser.profile_lock import ProfileLock
 from fbcrawler.core.config.paths import Paths
@@ -91,6 +92,20 @@ class BrowserRuntime:
         """Scan a group feed in the open context of the reference."""
         return await scan_feed(
             self.get_context(ref), config, on_post, url, check_active, end_wait_ms
+        )
+
+    async def refresh_comments(
+        self,
+        ref: BrowserRef,
+        permalink: str,
+        config: CrawlConfig,
+        on_snapshot: Callable[[PostDraft, Observation], Awaitable[None]],
+        check_active: Callable[[], None] | None = None,
+        end_wait_ms: int = 5000,
+    ) -> ScanOutcome:
+        """Read one post and its comments in the open context of the reference."""
+        return await refresh_comments(
+            self.get_context(ref), permalink, config, on_snapshot, check_active, end_wait_ms
         )
 
     async def _launch(self, profile: Profile, headed: bool) -> BrowserContext:

@@ -23,6 +23,31 @@ COMMENT_SELECTOR = (
 )
 
 
+# Whether an element is a comment, or sits in one, rather than a post: both can be articles.
+_IS_COMMENT_JS = """(elements, selector) => {
+    const story = '[data-ad-rendering-role="story_message"], div[data-ad-preview="message"]';
+    const own = (node, query) => Array.from(node.querySelectorAll(query))
+        .filter(element => element.closest(selector) === node);
+    const marked = node => node.hasAttribute('data-commentid')
+        || /^(Comment by|Bình luận của|Reply by|Phản hồi|Trả lời)/i
+            .test(node.getAttribute('aria-label') || '')
+        || (!own(node, story).length && own(node, 'a[href]')
+            .some(a => /[?&](reply_)?comment_id=/.test(a.getAttribute('href'))));
+    return elements.map(element => {
+        for (let node = element; node; node = node.parentElement?.closest(selector)) {
+            if (marked(node)) return true;
+        }
+        return false;
+    });
+}"""
+
+
+async def comment_flags(elements: Locator) -> list[bool]:
+    """Tell for each element whether it belongs to a comment."""
+    flags: list[bool] = await elements.evaluate_all(_IS_COMMENT_JS, COMMENT_SELECTOR)
+    return flags
+
+
 def clean_profile_url(raw_url: str) -> str:
     """Clean tracking query parameters from profile URL."""
     try:
@@ -200,8 +225,14 @@ async def parse_comments(
     container: Locator,
     post_id: str,
     max_count: int,
+    *,
+    marked_only: bool = False,
 ) -> list[CommentDraft]:
-    """Parse comments and replies from container up to max_count limit."""
+    """Parse comments and replies from container up to max_count limit.
+
+    With `marked_only`, articles that do not show they are comments are left out, so that a
+    post inside the container is not read as one.
+    """
     if max_count <= 0:
         return []
 
@@ -224,12 +255,17 @@ async def parse_comments(
         COMMENT_SELECTOR,
     )
 
+    flags = await comment_flags(items) if marked_only else [True] * total_count
+
     parsed_by_index: dict[int, CommentDraft] = {}
     unique: dict[str, CommentDraft] = {}
 
     for i in range(min(total_count, len(parent_indexes))):
         if len(unique) >= max_count:
             break
+
+        if i >= len(flags) or not flags[i]:
+            continue
 
         parent_idx = parent_indexes[i]
         parent = parsed_by_index.get(parent_idx)
