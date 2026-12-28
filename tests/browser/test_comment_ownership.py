@@ -7,6 +7,7 @@ import unicodedata
 import pytest
 from playwright.async_api import BrowserContext
 
+from fbcrawler.core.adapters.browser.facebook.comment_scope import SCOPE_ATTRIBUTE
 from tests.browser.test_comment_target import Result, refresh
 from tests.support.comments import (
     article,
@@ -28,6 +29,17 @@ def button(label: str) -> str:
 def later(html: str, delay_ms: int) -> str:
     return (
         f"setTimeout(() => document.body.insertAdjacentHTML('beforeend', {js(html)}), {delay_ms});"
+    )
+
+
+def once_reading(html: str) -> str:
+    """Add `html` once the post to read has been chosen, however long choosing it took."""
+    return (
+        "new MutationObserver((_, watcher) => {"
+        f"if (!document.querySelector('[{SCOPE_ATTRIBUTE}]')) return;"
+        "watcher.disconnect();"
+        f"document.body.insertAdjacentHTML('beforeend', {js(html)});"
+        "}).observe(document, {subtree: true, attributes: true});"
     )
 
 
@@ -279,7 +291,7 @@ STORY = '<div data-ad-rendering-role="story_message">khác</div>'
 async def test_comment_inside_another_post_is_foreign(
     context: BrowserContext, neighbour: str
 ) -> None:
-    html = page([article(222, OWN)], script=later(neighbour, 900))
+    html = page([article(222, OWN)], script=once_reading(neighbour))
     result = await refresh(context, html, wait_ms=1500)
 
     assert result.ids == {"21"}

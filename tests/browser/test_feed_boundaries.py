@@ -394,10 +394,19 @@ async def test_cancellation_interrupts_sort_selection(
     context: BrowserContext, header: str, raise_after: float
 ) -> None:
     await serve(context, GROUP_URL, feed_page([post(1)], header=header))
-    started = time.monotonic()
+    # The cancellation is due `raise_after` after the feed is on screen, however long the
+    # navigation took. A wait that does not ask `check_active` notices it much later.
+    due: float | None = None
+    noticed: list[float] = []
 
     def check_active() -> None:
-        if time.monotonic() - started > raise_after:
+        nonlocal due
+        if due is None:
+            if not any(page.url == GROUP_URL for page in context.pages):
+                return
+            due = time.monotonic() + raise_after
+        if time.monotonic() > due:
+            noticed.append(time.monotonic())
             raise RuntimeError("cancelled")
 
     async def on_post(_: PostDraft, __: Observation) -> None:
@@ -407,7 +416,7 @@ async def test_cancellation_interrupts_sort_selection(
         await feed.scan_feed(
             context, config(), on_post, GROUP_URL, check_active, end_wait_ms=10_000
         )
-    assert time.monotonic() - started < raise_after + 1.2
+    assert due is not None and noticed[0] - due < 1.2
     assert context.pages == []
 
 
@@ -516,7 +525,8 @@ async def test_change_of_order_is_a_reload(context: BrowserContext, change: str)
         script=f"window.onSort = () => {{ {change} }};",
     )
 
-    done = await scan(context, html)
+    # The order changes at once; the wait is long only for a loaded machine.
+    done = await scan(context, html, end_wait_ms=3000)
 
     assert done.result == ("COMPLETE", "EXHAUSTED")
 

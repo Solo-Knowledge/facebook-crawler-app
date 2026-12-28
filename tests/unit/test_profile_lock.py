@@ -62,7 +62,17 @@ def test_lock_is_free_after_holder_is_killed(
     holder.kill()
     holder.wait()
     lock = ProfileLock(Paths.create(tmp_path), PROFILE_ID)
-    lock.acquire()
+    # In a Windows venv python.exe is a launcher: the process that holds the lock is its
+    # child and ends a moment later.
+    deadline = time.monotonic() + 5
+    while True:
+        try:
+            lock.acquire()
+            break
+        except SessionBusyError:
+            if time.monotonic() > deadline:
+                raise
+            time.sleep(0.1)
     lock.release()
 
 

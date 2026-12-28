@@ -443,6 +443,20 @@ def processes_using(folder: Path) -> list[str]:
     return found
 
 
+async def open_again(paths: Paths) -> None:
+    """A browser left behind would still hold its profile folder, on every system."""
+    runtime = BrowserRuntime(paths)
+    for attempt in range(10):
+        try:
+            ref = await runtime.open(PROFILE)
+            break
+        except Error:
+            if attempt == 9:
+                raise
+            await asyncio.sleep(1)  # the killed processes may still be ending
+    await runtime.close(ref)
+
+
 @pytest.mark.parametrize(
     ("mode", "status", "code"), [("cleanup", "HUNG", 3), ("close", "READY", 0)]
 )
@@ -469,3 +483,4 @@ def test_a_hung_browser_still_leaves_one_line_and_ends(
     if sys.platform == "linux":
         assert processes_using(data) == []
     assert_profile_free(Paths.create(data))
+    asyncio.run(open_again(Paths.create(data)))
