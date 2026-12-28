@@ -4,15 +4,24 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import re
-import unicodedata
-from collections.abc import AsyncIterator, Awaitable, Callable
-from typing import TypedDict
+from collections.abc import Awaitable, Callable
 
-from playwright.async_api import BrowserContext, JSHandle, Locator, Page
+from playwright.async_api import BrowserContext, Locator, Page
 from playwright.async_api import Error as PlaywrightError
 
 from fbcrawler.core.adapters.browser.facebook.comment_parser import COMMENT_SELECTOR
+from fbcrawler.core.adapters.browser.facebook.feed_sort import (
+    NEW_POSTS,
+    RECENT_ACTIVITY,
+    select_sort,
+)
+from fbcrawler.core.adapters.browser.facebook.page_helpers import (
+    ARTICLES,
+    Snapshot,
+    dismiss_dialogs,
+    snapshot,
+    ticks,
+)
 from fbcrawler.core.adapters.browser.facebook.post_parser import parse_post
 from fbcrawler.core.adapters.browser.page_state import detect_page_state
 from fbcrawler.core.domain.crawl import CrawlConfig, ScanOutcome
@@ -20,39 +29,11 @@ from fbcrawler.core.domain.observations import Observation, PostDraft
 from fbcrawler.core.domain.page_state import PageState
 from fbcrawler.core.domain.time_range import classify_time
 
-_NEW_POSTS = ("Bài viết mới", "New posts")
-_RECENT_ACTIVITY = ("Hoạt động gần đây", "Recent activity")
-_MOST_RELEVANT = ("Phù hợp nhất", "Most relevant")
-_SORTS = (_NEW_POSTS, _RECENT_ACTIVITY, _MOST_RELEVANT)
-# A switcher may introduce the name of the sort, but never says anything else around it.
-_SORT_PREFIX = r"(?:(?:sắp xếp theo|sort by)\s*:?\s*)?"
 # Only the new-posts order says anything about time: under it, an old post proves a bound.
 _NEW_POSTS_MODES = ("discover", "new", "backfill")
 # Backfill tolerates a few stragglers before it believes the lower bound was passed.
 _BACKFILL_OLDER_IN_A_ROW = 5
-
-_POLL_MS = 250
-_SWITCHER_WAIT_MS = 3000
-_MENU_WAIT_MS = 1500
 _ACTION_TIMEOUT_MS = 5000
-
-_ARTICLES = '[aria-posinset], div[role="article"]'
-_SWITCHER = (
-    '#feed-filter [role="button"], '
-    '[role="region"][aria-label*="Sắp xếp" i] [role="button"], '
-    '[role="region"][aria-label*="Sort" i] [role="button"], '
-    'button[aria-haspopup="menu"], '
-    "#feed-mode-btn"
-)
-_MENU_ITEMS = '[role="menuitem"], [role="menuitemradio"], [role="option"]'
-_CLOSE_BUTTONS = (
-    'div[role="dialog"] [aria-label="Close"], div[role="dialog"] [aria-label="Đóng"]',
-    'div[role="dialog"] button:has-text("Close"), div[role="dialog"] button:has-text("Đóng")',
-    (
-        'div[aria-modal="true"] button:has-text("Not Now"), '
-        'div[aria-modal="true"] button:has-text("Để sau")'
-    ),
-)
 _PINNED_JS = """root =>
     /^(Pinned post|Bài viết đã ghim|Bài viết được ghim)$/i
         .test(root.getAttribute('aria-label') || '')
@@ -69,50 +50,9 @@ _STORY_JS = """(root, comment) => {
     });
     return story ? story.textContent.trim() : null;
 }"""
-_ARTICLE_NODES_JS = "selector => Array.from(document.querySelectorAll(selector))"
-_ALL_DETACHED_JS = "nodes => nodes.length > 0 && nodes.every(node => !node.isConnected)"
-_SNAPSHOT_JS = """selector => {
-    const articles = Array.from(document.querySelectorAll(selector));
-    const ids = articles.flatMap(article => Array.from(article.querySelectorAll('a[href]'))
-        .map(a => /(?:(?:posts|permalink)\\/|story_fbid=)(\\d+)/.exec(a.getAttribute('href')))
-        .filter(Boolean)
-        .map(match => match[1]));
-    const stories = articles.filter(article => article.querySelector(
-        '[data-ad-rendering-role="story_message"], div[data-ad-preview="message"]')).length;
-    return {ids, stories, articles: articles.length, height: document.body.scrollHeight};
-}"""
 
 
-class _Snapshot(TypedDict):
-    ids: list[str]
-    stories: int
-    articles: int
-    height: int
-
-
-async def _snapshot(page: Page) -> _Snapshot | None:
-    """Describe what the feed holds now; None while the page cannot be read."""
-    try:
-        snapshot: _Snapshot = await page.evaluate(_SNAPSHOT_JS, _ARTICLES)
-    except PlaywrightError:
-        return None
-    return snapshot
-
-
-async def _ticks(timeout_ms: int, check_active: Callable[[], None]) -> AsyncIterator[None]:
-    """Yield at once and then every poll interval until `timeout_ms` has passed."""
-    loop = asyncio.get_running_loop()
-    deadline = loop.time() + timeout_ms / 1000
-    while True:
-        check_active()
-        yield
-        remaining = deadline - loop.time()
-        if remaining <= 0:
-            return
-        await asyncio.sleep(min(_POLL_MS / 1000, remaining))
-
-
-def _grew(before: _Snapshot | None, now: _Snapshot | None) -> bool:
+def _grew(before: Snapshot | None, now: Snapshot | None) -> bool:
     """Whether there are new posts or more page. A virtualized feed only changes ids."""
     if now is None:
         return False
@@ -123,119 +63,6 @@ def _grew(before: _Snapshot | None, now: _Snapshot | None) -> bool:
         or now["articles"] > before["articles"]
         or now["height"] > before["height"]
     )
-
-
-async def _dismiss_dialogs(page: Page) -> None:
-    """Close unexpected dialogs or interstitials."""
-    with contextlib.suppress(PlaywrightError):
-        for selector in _CLOSE_BUTTONS:
-            button = page.locator(selector).first
-            if await button.is_visible():
-                await button.click(timeout=1000)
-
-
-def _names(label: str, sort: tuple[str, ...]) -> bool:
-    """Whether the first line of a label is the sort; later lines only describe it."""
-    title = unicodedata.normalize("NFC", label).strip().partition("\n")[0].strip()
-    return any(re.fullmatch(_SORT_PREFIX + name, title, re.IGNORECASE) for name in sort)
-
-
-async def _find_switcher(
-    page: Page, wait_ms: int, check_active: Callable[[], None]
-) -> tuple[Locator, str] | None:
-    """Return the sort switcher with its label, waiting up to `wait_ms` for it.
-
-    A button naming a known sort wins; other menu buttons are a last resort.
-    """
-    fallback: tuple[Locator, str] | None = None
-    async for _ in _ticks(wait_ms, check_active):
-        fallback = None
-        with contextlib.suppress(PlaywrightError):
-            for button in await page.locator(_SWITCHER).all():
-                if not await button.is_visible():
-                    continue
-                label = await button.inner_text(timeout=1000)
-                if any(_names(label, sort) for sort in _SORTS):
-                    return button, label
-                fallback = fallback or (button, label)
-    return fallback
-
-
-async def _choose_menu_item(
-    page: Page, sort: tuple[str, ...], check_active: Callable[[], None]
-) -> bool:
-    """Click the menu item of the sort, waiting for the menu to appear."""
-    async for _ in _ticks(_MENU_WAIT_MS, check_active):
-        for item in await page.locator(_MENU_ITEMS).all():
-            if await item.is_visible() and _names(await item.inner_text(timeout=1000), sort):
-                await item.click(timeout=1500)
-                return True
-    return False
-
-
-async def _switcher_shows(
-    page: Page, sort: tuple[str, ...], check_active: Callable[[], None]
-) -> bool:
-    """Whether a label names the wanted sort after switching."""
-    async for _ in _ticks(_MENU_WAIT_MS, check_active):
-        found = await _find_switcher(page, 0, check_active)
-        if found and _names(found[1], sort):
-            return True
-    return False
-
-
-def _reordered(old: list[str], new: list[str]) -> bool:
-    """Whether the new ids cannot be the old order with posts removed or added at the end."""
-    before, after = dict.fromkeys(old), dict.fromkeys(new)
-    survivors = [post_id for post_id in before if post_id in after]
-    return bool(after) and (not survivors or list(after)[: len(survivors)] != survivors)
-
-
-async def _wait_for_reload(
-    page: Page,
-    old_nodes: JSHandle,
-    old_ids: list[str],
-    timeout_ms: int,
-    check_active: Callable[[], None],
-) -> bool:
-    """Wait for proof that the posts on screen are those of the new order."""
-    async for _ in _ticks(timeout_ms, check_active):
-        now = await _snapshot(page)
-        if now is None or not now["articles"]:
-            continue
-        detached = False
-        with contextlib.suppress(PlaywrightError):
-            detached = await page.evaluate(_ALL_DETACHED_JS, old_nodes)
-        if old_ids:
-            if detached or _reordered(old_ids, now["ids"]):
-                return True
-        # Only placeholders were on screen: real posts have to have taken their place.
-        elif detached and (now["ids"] or now["stories"]):
-            return True
-    return False
-
-
-async def _select_sort(
-    page: Page, sort: tuple[str, ...], reload_wait_ms: int, check_active: Callable[[], None]
-) -> bool:
-    """Put the feed in the wanted order; True only if that could be verified."""
-    await _dismiss_dialogs(page)
-    found = await _find_switcher(page, _SWITCHER_WAIT_MS, check_active)
-    if found is None:
-        return False
-    switcher, label = found
-    if _names(label, sort):
-        return True
-    with contextlib.suppress(PlaywrightError):
-        old_nodes = await page.evaluate_handle(_ARTICLE_NODES_JS, _ARTICLES)
-        before = await _snapshot(page)
-        await switcher.click(timeout=2000)
-        if await _choose_menu_item(page, sort, check_active) and await _switcher_shows(
-            page, sort, check_active
-        ):
-            old_ids = before["ids"] if before else []
-            return await _wait_for_reload(page, old_nodes, old_ids, reload_wait_ms, check_active)
-    return False
 
 
 async def _read_article(page: Page, article: Locator) -> tuple[PostDraft, bool] | None:
@@ -298,18 +125,16 @@ class _FeedScan:
     async def run(self) -> ScanOutcome:
         if failure := await self._page_failure():
             return self._finish(failure, failed=True)
-        sort = _NEW_POSTS if self._new_posts_order else _RECENT_ACTIVITY
+        sort = NEW_POSTS if self._new_posts_order else RECENT_ACTIVITY
         # A slow first batch gets the same patience as a slow next one. It also has to be on
         # screen before switching, or its arrival could pass for the reload.
         await self._wait_for(lambda now: now is not None and bool(now["ids"]))
-        self._verified = await _select_sort(
-            self._page, sort, self._end_wait_ms, self._check_active
-        )
+        self._verified = await select_sort(self._page, sort, self._end_wait_ms, self._check_active)
 
         while True:
             self._check_active()
-            await _dismiss_dialogs(self._page)
-            baseline = await _snapshot(self._page)
+            await dismiss_dialogs(self._page)
+            baseline = await snapshot(self._page)
             known = len(self._seen)
             stop_reason = await self._read_posts()
             if stop_reason:
@@ -386,7 +211,7 @@ class _FeedScan:
 
     async def _articles(self) -> list[Locator]:
         with contextlib.suppress(PlaywrightError):
-            return await self._page.locator(_ARTICLES).all()
+            return await self._page.locator(ARTICLES).all()
         return []
 
     async def _read(self, article: Locator) -> tuple[PostDraft, bool] | None:
@@ -443,7 +268,7 @@ class _FeedScan:
         await self._on_post(post, observation)
         return "POST_BUDGET" if self._delivered >= self._config.max_posts else None
 
-    async def _scroll_for_more(self, baseline: _Snapshot | None) -> bool | None:
+    async def _scroll_for_more(self, baseline: Snapshot | None) -> bool | None:
         """Scroll to the bottom and wait for more.
 
         False means nothing more arrived; None means that could not be observed.
@@ -455,7 +280,7 @@ class _FeedScan:
             await self._page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
             scrolled = True
 
-        def arrived(now: _Snapshot | None) -> bool:
+        def arrived(now: Snapshot | None) -> bool:
             nonlocal observed
             observed |= now is not None
             return _grew(baseline, now)
@@ -464,10 +289,10 @@ class _FeedScan:
             return True
         return False if scrolled and observed else None
 
-    async def _wait_for(self, ready: Callable[[_Snapshot | None], bool]) -> bool:
+    async def _wait_for(self, ready: Callable[[Snapshot | None], bool]) -> bool:
         """Poll the feed until `ready`, for at most `end_wait_ms`."""
-        async for _ in _ticks(self._end_wait_ms, self._check_active):
-            if ready(await _snapshot(self._page)):
+        async for _ in ticks(self._end_wait_ms, self._check_active):
+            if ready(await snapshot(self._page)):
                 return True
         return False
 

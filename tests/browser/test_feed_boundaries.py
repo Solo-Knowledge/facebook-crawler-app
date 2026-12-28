@@ -613,3 +613,22 @@ async def test_delivered_post_is_never_counted_as_unreadable(context: BrowserCon
     outcome = await feed.scan_feed(context, config(), on_post, GROUP_URL, end_wait_ms=300)
 
     assert outcome.observation.evidence["unreadable_posts"] == 0
+
+
+async def test_sort_is_switched_only_after_the_default_posts_arrive(
+    context: BrowserContext,
+) -> None:
+    # The skeletons give way to the old order by themselves; the new order takes longer.
+    html = feed_page(
+        [SKELETON],
+        header=switcher("Phù hợp nhất", SORTS),
+        script=(
+            f"setTimeout(() => feed.innerHTML = {js(post(1))}, 500);"
+            f"window.onSort = () => setTimeout(() => feed.innerHTML = {js(post(2))}, 2000);"
+        ),
+    )
+
+    done = await scan(context, html, end_wait_ms=5000)
+
+    assert done.ids == [2]
+    assert done.result == ("COMPLETE", "EXHAUSTED")
