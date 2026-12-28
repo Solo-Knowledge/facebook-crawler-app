@@ -51,4 +51,4 @@ ignore = ["B008"]
 [tool.mypy]
 python_version = "3.12"
 strict = true
-files = ["src"]
+files = ["src", "scripts"]
