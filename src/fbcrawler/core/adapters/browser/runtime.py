@@ -11,8 +11,11 @@ from uuid import UUID
 
 from playwright.async_api import BrowserContext, Playwright, async_playwright
 
+from fbcrawler.core.adapters.browser.facebook.feed import scan_feed
 from fbcrawler.core.adapters.browser.profile_lock import ProfileLock
 from fbcrawler.core.config.paths import Paths
+from fbcrawler.core.domain.crawl import CrawlConfig, ScanOutcome
+from fbcrawler.core.domain.observations import Observation, PostDraft
 from fbcrawler.core.domain.profiles import BrowserRef, Profile
 
 
@@ -75,6 +78,20 @@ class BrowserRuntime:
         if session is None:
             raise LookupError(f"Không có trình duyệt đang mở cho hồ sơ {ref.id}")
         return session.context
+
+    async def scan_feed(
+        self,
+        ref: BrowserRef,
+        config: CrawlConfig,
+        on_post: Callable[[PostDraft, Observation], Awaitable[None]],
+        url: str,
+        check_active: Callable[[], None] | None = None,
+        end_wait_ms: int = 5000,
+    ) -> ScanOutcome:
+        """Scan a group feed in the open context of the reference."""
+        return await scan_feed(
+            self.get_context(ref), config, on_post, url, check_active, end_wait_ms
+        )
 
     async def _launch(self, profile: Profile, headed: bool) -> BrowserContext:
         profile_dir = self._paths.profiles / profile.relative_path
