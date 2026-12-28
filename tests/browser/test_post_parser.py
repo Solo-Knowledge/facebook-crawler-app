@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from playwright.async_api import async_playwright
+from playwright.async_api import BrowserContext, async_playwright
 
 from fbcrawler.core.adapters.browser.facebook.post_parser import (
     canonical_post_permalink,
@@ -139,3 +139,22 @@ async def test_parse_post_anonymous_author() -> None:
             assert post.actor is None
         finally:
             await browser.close()
+
+
+async def test_feed_item_wrapper_keeps_the_permalink_of_its_article(
+    context: BrowserContext,
+) -> None:
+    link = "https://www.facebook.com/groups/123/posts/222/"
+    comment = (
+        '<div role="article" aria-label="Bình luận của Người Giả">'
+        '<a href="https://www.facebook.com/groups/123/posts/999/">bài kia</a></div>'
+    )
+    page = await context.new_page()
+    await page.set_content(
+        f'<div aria-posinset="1">{comment}<div role="article"><a href="{link}">1 giờ</a></div></div>'
+    )
+
+    post = await parse_post(page.locator("[aria-posinset]"))
+
+    assert post is not None
+    assert post.external_id == "222"

@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import re
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 from urllib.parse import parse_qs, urljoin, urlparse, urlunparse
@@ -23,23 +24,26 @@ COMMENT_SELECTOR = (
 )
 
 
-# Whether an element is a comment, or sits in one, rather than a post: both can be articles.
-_IS_COMMENT_JS = """(elements, selector) => {
+# Whether one article shows by itself that it is a comment; posts can be articles too.
+IS_MARKED_JS = """(node, selector) => {
     const story = '[data-ad-rendering-role="story_message"], div[data-ad-preview="message"]';
-    const own = (node, query) => Array.from(node.querySelectorAll(query))
+    const own = query => Array.from(node.querySelectorAll(query))
         .filter(element => element.closest(selector) === node);
-    const marked = node => node.hasAttribute('data-commentid')
+    return node.hasAttribute('data-commentid')
         || /^(Comment by|Bình luận của|Reply by|Phản hồi|Trả lời)/i
             .test(node.getAttribute('aria-label') || '')
-        || (!own(node, story).length && own(node, 'a[href]')
+        || (!own(story).length && own('a[href]')
             .some(a => /[?&](reply_)?comment_id=/.test(a.getAttribute('href'))));
-    return elements.map(element => {
-        for (let node = element; node; node = node.parentElement?.closest(selector)) {
-            if (marked(node)) return true;
-        }
-        return false;
-    });
 }"""
+_IS_COMMENT_JS = f"""(elements, selector) => {{
+    const marked = {IS_MARKED_JS};
+    return elements.map(element => {{
+        for (let node = element; node; node = node.parentElement?.closest(selector)) {{
+            if (marked(node, selector)) return true;
+        }}
+        return false;
+    }});
+}}"""
 
 
 async def comment_flags(elements: Locator) -> list[bool]:
@@ -83,14 +87,9 @@ def generate_comment_hash_id(post_id: str, author_url: str, content: str) -> str
     return f"comment_hash_{digest}"
 
 
-async def parse_comment_article(
-    element: Locator,
-    post_id: str,
-    parent_comment_id: str | None = None,
-) -> CommentDraft | None:
-    """Parse single comment element into CommentDraft."""
-    # Check if disabled or removed
-    disabled = await element.evaluate(
+async def _is_removed(element: Locator) -> bool:
+    """Whether the element only stands where a removed or disabled comment was."""
+    removed: bool = await element.evaluate(
         "(root, selector) => {"
         "  if (root.getAttribute('aria-disabled') === 'true') return true;"
         "  const clone = root.cloneNode(true);"
@@ -99,7 +98,16 @@ async def parse_comment_article(
         "}",
         COMMENT_SELECTOR,
     )
-    if disabled:
+    return removed
+
+
+async def parse_comment_article(
+    element: Locator,
+    post_id: str,
+    parent_comment_id: str | None = None,
+) -> CommentDraft | None:
+    """Parse single comment element into CommentDraft."""
+    if await _is_removed(element):
         return None
 
     # Expand See more button if present
@@ -226,12 +234,13 @@ async def parse_comments(
     post_id: str,
     max_count: int,
     *,
-    marked_only: bool = False,
+    include: Sequence[bool] | None = None,
+    unparsed: list[int] | None = None,
 ) -> list[CommentDraft]:
     """Parse comments and replies from container up to max_count limit.
 
-    With `marked_only`, articles that do not show they are comments are left out, so that a
-    post inside the container is not read as one.
+    `include` says, per matching element, whether to read it. The indexes of elements that
+    should have given a comment but did not are added to `unparsed`.
     """
     if max_count <= 0:
         return []
@@ -255,8 +264,6 @@ async def parse_comments(
         COMMENT_SELECTOR,
     )
 
-    flags = await comment_flags(items) if marked_only else [True] * total_count
-
     parsed_by_index: dict[int, CommentDraft] = {}
     unique: dict[str, CommentDraft] = {}
 
@@ -264,7 +271,7 @@ async def parse_comments(
         if len(unique) >= max_count:
             break
 
-        if i >= len(flags) or not flags[i]:
+        if include is not None and (i >= len(include) or not include[i]):
             continue
 
         parent_idx = parent_indexes[i]
@@ -273,6 +280,8 @@ async def parse_comments(
 
         comment = await parse_comment_article(items.nth(i), post_id, parent_id)
         if not comment:
+            if unparsed is not None and not await _is_removed(items.nth(i)):
+                unparsed.append(i)
             continue
 
         if comment.external_id not in unique:

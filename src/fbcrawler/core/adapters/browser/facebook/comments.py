@@ -12,14 +12,17 @@ from playwright.async_api import Error as PlaywrightError
 
 from fbcrawler.core.adapters.browser.facebook.comment_expand import (
     expand_comments,
-    has_filter,
     is_loading,
-    select_all_comments,
     settle,
 )
+from fbcrawler.core.adapters.browser.facebook.comment_filter import (
+    has_filter,
+    select_all_comments,
+)
 from fbcrawler.core.adapters.browser.facebook.comment_parser import parse_comments
+from fbcrawler.core.adapters.browser.facebook.comment_scope import article_kinds
 from fbcrawler.core.adapters.browser.facebook.comment_target import (
-    POST_CONTENT,
+    KEPT_DIALOGS,
     find_target,
     wait_for_post,
 )
@@ -31,6 +34,9 @@ from fbcrawler.core.domain.observations import CommentDraft, Observation, PostDr
 from fbcrawler.core.domain.page_state import PageState
 
 _ACTION_TIMEOUT_MS = 5000
+# Text of a post or of a comment that reads like the message is not the message.
+_WRITTEN_BY_PEOPLE_JS = """element => !!element.closest(
+    '[data-ad-rendering-role="story_message"], div[data-ad-preview="message"], [data-commentid]')"""
 _NO_COMMENTS = re.compile(r"^\s*(chưa có bình luận( nào)?|no comments yet)\.?\s*$", re.IGNORECASE)
 
 
@@ -42,6 +48,8 @@ class _Reading:
     outcome: str
     stop_reason: str
     filter_verified: bool
+    unreadable: int = 0
+    foreign: int = 0
 
 
 class _Unreadable(Exception):
@@ -59,7 +67,7 @@ async def _require_ok(page: Page) -> None:
 
 async def _says_no_comments(scope: Locator) -> bool:
     for message in await scope.get_by_text(_NO_COMMENTS).all():
-        if await message.is_visible():
+        if await message.is_visible() and not await message.evaluate(_WRITTEN_BY_PEOPLE_JS):
             return True
     return False
 
@@ -70,28 +78,51 @@ async def _read_comments(
     limit: int,
     wait_ms: int,
     check_active: Callable[[], None],
+    *,
+    close_dialogs: bool,
 ) -> _Reading:
-    await settle(scope, wait_ms, check_active)
+    await settle(scope, post_id, wait_ms, check_active)
     verified = await select_all_comments(scope, check_active)
-    await settle(scope, wait_ms, check_active)
-    stop_reason = await expand_comments(scope, limit, wait_ms, check_active)
+    await settle(scope, post_id, wait_ms, check_active)
+    stop_reason = await expand_comments(
+        scope, post_id, limit, wait_ms, check_active, close_dialogs=close_dialogs
+    )
     # A scope that left the page would read as a post without comments.
     if not await scope.count():
         raise _Unreadable("PAGE_STATE_UNREADABLE")
-    found = tuple(await parse_comments(scope, post_id, limit, marked_only=True))
-    if stop_reason == "EXHAUSTED" and await is_loading(scope):
-        stop_reason = "COMMENTS_STILL_LOADING"
+    # Posts may have arrived in the scope meanwhile, so it is sorted out only now.
+    kinds = await article_kinds(scope, post_id)
+    unparsed: list[int] = []
+    include = [kind == "comment" for kind in kinds]
+    found = tuple(await parse_comments(scope, post_id, limit, include=include, unparsed=unparsed))
+    foreign = kinds.count("foreign")
+    unreadable = kinds.count("unknown") + len(unparsed)
 
-    # A post that says it has no comments offers no filter to verify.
-    silent = stop_reason == "EXHAUSTED" and not found and not await has_filter(scope)
-    if silent and await _says_no_comments(scope):
-        return _Reading(found, "COMPLETE", "EXHAUSTED", verified)
+    if stop_reason == "EXHAUSTED":
+        if foreign:
+            stop_reason = "FOREIGN_COMMENTS"
+        elif unreadable:
+            stop_reason = "UNREADABLE_COMMENTS"
+        elif await is_loading(scope):
+            stop_reason = "COMMENTS_STILL_LOADING"
+
+    def reading(outcome: str, reason: str) -> _Reading:
+        return _Reading(found, outcome, reason, verified, unreadable, foreign)
+
+    # A post that says it has no comments need not offer a filter to verify.
+    silent = stop_reason == "EXHAUSTED" and not found and await _says_no_comments(scope)
+    if silent and (verified or not await has_filter(scope)):
+        return reading("COMPLETE", stop_reason)
     if not verified:
-        return _Reading(found, "UNVERIFIED", "UNVERIFIED_FILTER", verified)
+        return reading("UNVERIFIED", "UNVERIFIED_FILTER")
     if stop_reason == "COMMENT_BUDGET" or len(found) >= limit:
-        return _Reading(found, "PARTIAL", "COMMENT_BUDGET", verified)
-    outcome = "COMPLETE" if stop_reason == "EXHAUSTED" else "PARTIAL"
-    return _Reading(found, outcome, stop_reason, verified)
+        return reading("PARTIAL", "COMMENT_BUDGET")
+    # Nothing read is no evidence that there was nothing to read.
+    if not found:
+        return reading(
+            "UNVERIFIED", "NO_COMMENTS_READ" if stop_reason == "EXHAUSTED" else stop_reason
+        )
+    return reading("COMPLETE" if stop_reason == "EXHAUSTED" else "PARTIAL", stop_reason)
 
 
 async def _read_page(
@@ -105,18 +136,25 @@ async def _read_page(
     await _require_ok(page)
     wanted = extract_post_id_from_url(permalink)
     await wait_for_post(page, wanted, wait_ms, check_active)
-    await dismiss_dialogs(page, keep=POST_CONTENT)
     target = await find_target(page, wanted)
     if target is None:
         raise _Unreadable("POST_NOT_FOUND")
     post_id = wanted or (target.post.external_id if target.post else None)
     if post_id is None:
         raise _Unreadable("POST_NOT_FOUND")
+    # Without the post, an empty dialog may still be the one it is about to appear in.
+    if target.post:
+        await dismiss_dialogs(page, keep=KEPT_DIALOGS)
 
     reading = _Reading((), "UNVERIFIED", "POST_NOT_FOUND", False)
     if target.scope is not None:
         reading = await _read_comments(
-            target.scope, post_id, config.max_comments_per_post, wait_ms, check_active
+            target.scope,
+            post_id,
+            config.max_comments_per_post,
+            wait_ms,
+            check_active,
+            close_dialogs=target.post is not None,
         )
     # The session may have ended while the comments were being opened.
     await _require_ok(page)
@@ -129,6 +167,8 @@ async def _read_page(
         evidence={
             "comment_filter_verified": reading.filter_verified,
             "comments_count": len(reading.comments),
+            "unreadable_comments": reading.unreadable,
+            "foreign_comments": reading.foreign,
         },
     )
     return replace(post, comments=reading.comments), observation, reading.stop_reason

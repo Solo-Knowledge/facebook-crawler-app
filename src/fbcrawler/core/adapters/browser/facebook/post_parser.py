@@ -14,7 +14,10 @@ if TYPE_CHECKING:
     from playwright.async_api import Locator
 
 from fbcrawler.core.adapters.browser.facebook.attachment_parser import extract_attachments
-from fbcrawler.core.adapters.browser.facebook.comment_parser import COMMENT_SELECTOR
+from fbcrawler.core.adapters.browser.facebook.comment_parser import (
+    COMMENT_SELECTOR,
+    IS_MARKED_JS,
+)
 from fbcrawler.core.domain.observations import ActorDraft, PostDraft
 from fbcrawler.core.domain.time_range import parse_time
 
@@ -106,11 +109,18 @@ async def parse_post(article: Locator) -> PostDraft | None:
         "  const links = own.filter(el => el.tagName === 'A');"
         "  const author = links.find(el => el.matches('[data-ad-rendering-role=\"profile_name\"] a, a[href*=\"/user/\"], h2 a, h3 a, h4 a, strong a') && !!(el.textContent?.trim() || el.getAttribute('aria-label')));"
         '  const content = own.find(el => el.matches(\'[data-ad-rendering-role="story_message"], div[data-ad-preview="message"]\')) || own.find(el => el.matches(\'div[dir="auto"]\'));'
-        "  const postLink = Array.from(root.querySelectorAll('a[href]')).find(el => {"
+        # A link written in a comment says nothing about which post this is.
+        f"  const marked = {IS_MARKED_JS};"
+        "  const mine = Array.from(root.querySelectorAll('a[href]')).filter(el => {"
+        "    const owner = el.closest(selector);"
+        "    if (!owner || owner === root || !root.contains(owner)) return true;"
+        "    return !root.matches(selector) && !marked(owner, selector);"
+        "  });"
+        "  const postLink = mine.find(el => {"
         "    const href = el.getAttribute('href') || '';"
         "    if (/comment_id=|reply_comment_id=/.test(href)) return false;"
         "    return /\\/(?:posts|permalink)\\/\\d+(?:\\/|$)/.test(new URL(href, 'https://www.facebook.com').pathname);"
-        "  }) || (root.querySelector('[data-ad-rendering-role=\"story_message\"]') && Array.from(root.querySelectorAll('a[href]')).find(el => {"
+        "  }) || (root.querySelector('[data-ad-rendering-role=\"story_message\"]') && mine.find(el => {"
         "    const href = el.getAttribute('href') || '';"
         "    return /comment_id=|reply_comment_id=/.test(href) && /\\/(?:posts|permalink)\\/\\d+(?:\\/|$)/.test(new URL(href, 'https://www.facebook.com').pathname);"
         "  }));"

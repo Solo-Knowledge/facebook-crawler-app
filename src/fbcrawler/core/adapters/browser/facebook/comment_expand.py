@@ -1,4 +1,4 @@
-"""Show all comments of a post: choose the unfiltered list, then open what is folded."""
+"""Open every folded or lazily loaded comment of a post."""
 
 from __future__ import annotations
 
@@ -8,54 +8,50 @@ import unicodedata
 from collections.abc import Callable
 
 from playwright.async_api import Error as PlaywrightError
-from playwright.async_api import Locator, Page
+from playwright.async_api import Locator
 
-from fbcrawler.core.adapters.browser.facebook.comment_parser import (
-    COMMENT_SELECTOR,
-    comment_flags,
-)
-from fbcrawler.core.adapters.browser.facebook.comment_target import POST_CONTENT
+from fbcrawler.core.adapters.browser.facebook.comment_scope import count_comments
+from fbcrawler.core.adapters.browser.facebook.comment_target import KEPT_DIALOGS
 from fbcrawler.core.adapters.browser.facebook.page_helpers import dismiss_dialogs, ticks
 
-_ALL_COMMENTS = ("tất cả bình luận", "all comments")
-_FILTERS = (*_ALL_COMMENTS, "phù hợp nhất", "most relevant", "mới nhất", "newest")
 _BUTTONS = '[role="button"], button'
-_MENU_ITEMS = '[role="menuitem"], [role="menuitemradio"], [role="option"]'
+_NOUN = r"(bình luận|câu trả lời|phản hồi|comments?\b|repl(y|ies)\b)"
 # Folded comments only: the bare words for "reply" also name the action under each comment.
 _EXPAND = re.compile(
-    r"xem thêm bình luận|xem các bình luận trước|view (more|previous) comments"
-    r"|xem .*(câu trả lời|phản hồi)|view .*repl(y|ies)"
-    r"|\d+\s+(câu trả lời|phản hồi|repl(y|ies))",
-    re.IGNORECASE,
+    rf"\b(xem|view|see)\b.*{_NOUN}|\d+\s+(câu trả lời|phản hồi|repl(y|ies))", re.IGNORECASE
 )
-# Not \b: in the browser it does not see a word boundary before a Vietnamese letter.
-_COLLAPSE = re.compile(r"(^|\s)(ẩn|hide)(\s|$)", re.IGNORECASE)
-_MAX_EXPANSIONS = 20
+# "ẩn danh" means anonymous, it does not collapse anything.
+_COLLAPSE = re.compile(r"^(ẩn(?!\s+danh)|hide)(\s|$)", re.IGNORECASE)
+# The number of comments of a post, which unfolds nothing.
+_COUNTER = re.compile(r"^\d[\d.,]*\s*[km]?\s*(bình luận|comments?)$", re.IGNORECASE)
+_NAMES_NOUN = re.compile(_NOUN, re.IGNORECASE)
+_MAX_ATTEMPTS = 20
 _MAX_STALLS = 3
-_MENU_WAIT_MS = 1500
+# How long comments loaded by scrolling may take when nothing shows that they are coming.
+_SCROLL_WAIT_MS = 1500
 # Comments count as loaded once nothing changed for this many polls.
 _QUIET_TICKS = 4
-
-
-def _title(label: str) -> str:
-    """Return the first line of a label; later lines only describe it."""
-    return unicodedata.normalize("NFC", label).strip().partition("\n")[0].strip().lower()
-
-
-async def count_comments(scope: Locator) -> int:
-    """Count the comments and replies on screen."""
-    return sum(await comment_flags(scope.locator(COMMENT_SELECTOR)))
+_LABELS_JS = "elements => elements.map(element => element.innerText || '')"
+# Bring the end of the list into view, in the page and in any scroller around it.
+_SCROLL_JS = """element => {
+    element.scrollIntoView({block: 'end'});
+    for (let node = element; node; node = node.parentElement) {
+        if (node.scrollHeight > node.clientHeight) node.scrollTop = node.scrollHeight;
+    }
+}"""
 
 
 async def is_loading(scope: Locator) -> bool:
     return await scope.locator('[role="progressbar"]:visible').count() > 0
 
 
-async def settle(scope: Locator, wait_ms: int, check_active: Callable[[], None]) -> None:
+async def settle(
+    scope: Locator, post_id: str, wait_ms: int, check_active: Callable[[], None]
+) -> None:
     """Wait, for at most `wait_ms`, for the comments to stop loading and changing."""
     last, quiet = -1, 0
     async for _ in ticks(wait_ms, check_active):
-        count = await count_comments(scope)
+        count = await count_comments(scope, post_id)
         busy = await is_loading(scope)
         quiet = quiet + 1 if count == last and not busy else 0
         last = count
@@ -63,95 +59,107 @@ async def settle(scope: Locator, wait_ms: int, check_active: Callable[[], None])
             return
 
 
-async def _find_filter(scope: Locator) -> tuple[Locator, str] | None:
-    """Return the comment filter switcher with its current choice."""
-    for button in await scope.locator(_BUTTONS).all():
-        if await button.is_visible():
-            title = _title(await button.inner_text(timeout=1000))
-            if title in _FILTERS:
-                return button, title
+async def _buttons(scope: Locator, wanted: Callable[[str], bool]) -> Locator | None:
+    """Return the first visible button whose label is wanted."""
+    buttons = scope.locator(_BUTTONS)
+    for index, label in enumerate(await buttons.evaluate_all(_LABELS_JS)):
+        label = " ".join(unicodedata.normalize("NFC", label).split())
+        if not _COLLAPSE.search(label) and wanted(label):
+            button = buttons.nth(index)
+            if await button.is_visible():
+                return button
     return None
-
-
-async def has_filter(scope: Locator) -> bool:
-    return await _find_filter(scope) is not None
-
-
-async def _choose_all(page: Page, check_active: Callable[[], None]) -> bool:
-    """Click the menu item for all comments; the menu may render anywhere on the page."""
-    async for _ in ticks(_MENU_WAIT_MS, check_active):
-        for item in await page.locator(_MENU_ITEMS).all():
-            if not await item.is_visible():
-                continue
-            if _title(await item.inner_text(timeout=1000)) in _ALL_COMMENTS:
-                await item.click(timeout=1500)
-                return True
-    return False
-
-
-async def select_all_comments(scope: Locator, check_active: Callable[[], None]) -> bool:
-    """Switch to all comments; True only if the switcher shows that choice."""
-    with contextlib.suppress(PlaywrightError):
-        found = await _find_filter(scope)
-        if found is None:
-            return False
-        button, title = found
-        if title in _ALL_COMMENTS:
-            return True
-        await button.click(timeout=2000)
-        if await _choose_all(scope.page, check_active):
-            async for _ in ticks(_MENU_WAIT_MS, check_active):
-                found = await _find_filter(scope)
-                if found and found[1] in _ALL_COMMENTS:
-                    return True
-    return False
 
 
 async def _expand_button(scope: Locator) -> Locator | None:
-    """Return the first visible control that unfolds comments or replies."""
-    buttons = scope.locator(_BUTTONS).filter(has_text=_EXPAND).filter(has_not_text=_COLLAPSE)
-    for button in await buttons.all():
-        if await button.is_visible():
-            return button
-    return None
+    return await _buttons(scope, lambda label: bool(_EXPAND.search(label)))
+
+
+def _counts_folded(label: str) -> bool:
+    """Whether a label counts comments or replies that may still be folded."""
+    return (
+        any(char.isdigit() for char in label)
+        and bool(_NAMES_NOUN.search(label))
+        and not _COUNTER.search(label)
+    )
+
+
+async def _left_folded(scope: Locator) -> bool:
+    """Whether something still looks folded, worded in a known way or not."""
+    return bool(await _expand_button(scope) or await _buttons(scope, _counts_folded))
 
 
 async def _click_and_wait(
-    scope: Locator, button: Locator, wait_ms: int, check_active: Callable[[], None]
-) -> bool:
-    """Click an expand button; True if comments arrived or the button went away."""
-    before = await count_comments(scope)
+    scope: Locator,
+    post_id: str,
+    button: Locator,
+    wait_ms: int,
+    check_active: Callable[[], None],
+) -> str:
+    """Click an expand button: "grew", "empty" if it only went away, or "stuck"."""
+    before = await count_comments(scope, post_id)
     handle = await button.element_handle(timeout=1000)
     await handle.click(timeout=1500)
-    gone_ticks = 0
+    # Comments may follow well after their button has gone, so the whole wait is given.
     async for _ in ticks(wait_ms, check_active):
-        if await count_comments(scope) > before:
+        if await count_comments(scope, post_id) > before:
+            return "grew"
+    return "stuck" if await handle.is_visible() else "empty"
+
+
+async def _scroll_for_more(
+    scope: Locator, post_id: str, wait_ms: int, check_active: Callable[[], None]
+) -> bool:
+    """Scroll to the last comment; True if that brought more of them."""
+    before = await count_comments(scope, post_id)
+    comments = scope.locator("[data-commentid], [role='article']")
+    last = comments.last if await comments.count() else scope
+    with contextlib.suppress(PlaywrightError):
+        await last.evaluate(_SCROLL_JS, timeout=1000)
+    quiet_ms = min(wait_ms, _SCROLL_WAIT_MS)
+    loop_ms = wait_ms if await is_loading(scope) else quiet_ms
+    async for _ in ticks(loop_ms, check_active):
+        if await count_comments(scope, post_id) > before:
             return True
-        # The comments may follow a little after their button has gone.
-        if not await handle.is_visible() and not await is_loading(scope):
-            gone_ticks += 1
-            if gone_ticks > _QUIET_TICKS:
-                return True
-    return gone_ticks > 0
+    return False
 
 
 async def expand_comments(
-    scope: Locator, limit: int, wait_ms: int, check_active: Callable[[], None]
+    scope: Locator,
+    post_id: str,
+    limit: int,
+    wait_ms: int,
+    check_active: Callable[[], None],
+    *,
+    close_dialogs: bool,
 ) -> str:
-    """Unfold comments until none are folded or a budget is spent; return why it stopped."""
-    stalls = 0
-    for _ in range(_MAX_EXPANSIONS):
+    """Load comments until none are left or a budget is spent; return why it stopped."""
+    attempts = stalls = 0
+    empty = False
+    while True:
         check_active()
-        await dismiss_dialogs(scope.page, keep=POST_CONTENT)
-        if await count_comments(scope) >= limit:
+        if close_dialogs:
+            await dismiss_dialogs(scope.page, keep=KEPT_DIALOGS)
+        if await count_comments(scope, post_id) >= limit:
             return "COMMENT_BUDGET"
         button = await _expand_button(scope)
-        if button is None or stalls >= _MAX_STALLS:
+        if attempts >= _MAX_ATTEMPTS or stalls >= _MAX_STALLS:
             break
-        progressed = False
-        with contextlib.suppress(PlaywrightError):
-            progressed = await _click_and_wait(scope, button, wait_ms, check_active)
-        stalls = 0 if progressed else stalls + 1
-    if await count_comments(scope) >= limit:
+        if button:
+            result = "stuck"
+            with contextlib.suppress(PlaywrightError):
+                result = await _click_and_wait(scope, post_id, button, wait_ms, check_active)
+            stalls = stalls + 1 if result == "stuck" else 0
+            empty |= result == "empty"
+        # Scrolling brings more comments, or brings up a new button, or the list has ended.
+        elif not (
+            await _scroll_for_more(scope, post_id, wait_ms, check_active)
+            or await _expand_button(scope)
+        ):
+            break
+        attempts += 1
+    if await count_comments(scope, post_id) >= limit:
         return "COMMENT_BUDGET"
-    return "EXPAND_BUDGET" if await _expand_button(scope) else "EXHAUSTED"
+    if attempts >= _MAX_ATTEMPTS or await _left_folded(scope):
+        return "EXPAND_BUDGET"
+    return "EXPANSION_EMPTY" if empty else "EXHAUSTED"
