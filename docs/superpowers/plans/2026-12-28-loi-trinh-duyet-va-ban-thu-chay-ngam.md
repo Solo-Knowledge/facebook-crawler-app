@@ -12,7 +12,7 @@
 
 **Nguồn chuyển code:** `reference/fbcli-0.1.15/`, bản chép của CLI v0.1.15 (commit `2fab346`), gọi tắt là `CLI/`. Không cần truy cập repo CLI. Xem `reference/README.md`.
 
-**Trạng thái:** Task 1 và 2 đã xong trên nhánh `loi-trinh-duyet`. **Bắt đầu từ Task 3.**
+**Trạng thái:** Task 1 đến 7 đã xong trên nhánh `loi-trinh-duyet`. Còn lại Step 6 của Task 7: chủ dự án chạy bản thử trên server.
 
 ## Global Constraints
 
@@ -164,7 +164,7 @@ async def serve(context: BrowserContext, url: str, html: str, *, logged_in: bool
 
 `serve` dùng `context.route` để trả HTML cho đúng `url` trên `https://www.facebook.com`, chặn mọi yêu cầu khác, và đặt cookie `c_user=100000000000001` khi `logged_in`.
 
-- [ ] **Step 1: Viết test nhận diện trang**
+- [x] **Step 1: Viết test nhận diện trang**
 
 | Trang | Kết quả |
 |---|---|
@@ -176,7 +176,7 @@ async def serve(context: BrowserContext, url: str, html: str, *, logged_in: bool
 | Như trên nhưng vẫn có bài | `OK` |
 | Fixture `file://` không có cookie | `OK` |
 
-- [ ] **Step 2: Viết test khóa và runtime**
+- [x] **Step 2: Viết test khóa và runtime**
 
 ```python
 def test_second_process_cannot_take_the_lock(tmp_path):
@@ -201,7 +201,7 @@ async def test_cookie_survives_reopen(tmp_path):
     # persistent cookie added, closed, reopened headless -> cookie still present
 ```
 
-- [ ] **Step 3: Viết test session và đăng nhập**
+- [x] **Step 3: Viết test session và đăng nhập**
 
 ```python
 async def test_check_session_rejects_cookie_that_facebook_refuses():
@@ -221,11 +221,11 @@ async def test_login_closed_by_user():
     # context.close() while waiting -> CLOSED_BY_USER, no exception, profile opens again
 ```
 
-- [ ] **Step 4: Chạy test.** Expected: FAIL vì thiếu module.
+- [x] **Step 4: Chạy test.** Expected: FAIL vì thiếu module.
 
-- [ ] **Step 5: Viết code.** `ProfileLock` dùng `portalocker` trên `<base>/locks/profile_<id>.lock`. Không chép `locks.py` của CLI: nó gắn khóa với contextvar nên lỗi khi `open` và `close` nằm ở hai task khác nhau. `check_session` mở `https://www.facebook.com/` rồi gọi `detect_page_state`. `interactive_login` không đọc hay ghi nội dung ô nhập.
+- [x] **Step 5: Viết code.** `ProfileLock` dùng `portalocker` trên `<base>/locks/profile_<id>.lock`. Không chép `locks.py` của CLI: nó gắn khóa với contextvar nên lỗi khi `open` và `close` nằm ở hai task khác nhau. `check_session` mở `https://www.facebook.com/` rồi gọi `detect_page_state`. `interactive_login` không đọc hay ghi nội dung ô nhập.
 
-- [ ] **Step 6: Chạy lại test, ruff, mypy.** Expected: PASS. **Commit** `feat: runtime trình duyệt, khóa profile và đăng nhập session`.
+- [x] **Step 6: Chạy lại test, ruff, mypy.** Expected: PASS. **Commit** `feat: runtime trình duyệt, khóa profile và đăng nhập session`.
 
 ---
 
@@ -261,7 +261,7 @@ Quy tắc kết quả, áp dụng theo thứ tự:
 | Chạm giới hạn | `PARTIAL` | `POST_BUDGET` hoặc `SCROLL_BUDGET` |
 | Tới mốc thời gian, hoặc hết feed | `COMPLETE` | `TIME_LOWER_BOUND` hoặc `EXHAUSTED` |
 
-- [ ] **Step 1: Chép test của CLI, viết test mới**
+- [x] **Step 1: Chép test của CLI, viết test mới**
 
 ```python
 async def test_backfill_uses_new_posts_sort(): ...
@@ -291,11 +291,11 @@ async def test_logout_while_scrolling_is_failed():
 async def test_empty_feed_is_failed(): ...
 ```
 
-- [ ] **Step 2: Chạy test.** Expected: test mới FAIL.
+- [x] **Step 2: Chạy test.** Expected: test mới FAIL.
 
-- [ ] **Step 3: Viết code** theo bảng trên. "Hết feed" chỉ được kết luận khi đã chờ đủ `end_wait_ms` mà chiều cao trang và số bài không tăng; kiểm tra mỗi 250 ms để tiếp tục ngay khi có bài. Test không nhằm vào việc chờ thì truyền `end_wait_ms=300`.
+- [x] **Step 3: Viết code** theo bảng trên. "Hết feed" chỉ được kết luận khi đã chờ đủ `end_wait_ms` mà chiều cao trang và số bài không tăng; kiểm tra mỗi 250 ms để tiếp tục ngay khi có bài. Test không nhằm vào việc chờ thì truyền `end_wait_ms=300`.
 
-- [ ] **Step 4: Chạy lại test, ruff, mypy.** Expected: PASS. **Commit** `feat: quét feed với điểm dừng có bằng chứng`.
+- [x] **Step 4: Chạy lại test, ruff, mypy.** Expected: PASS. **Commit** `feat: quét feed với điểm dừng có bằng chứng`.
 
 ---
 
@@ -309,7 +309,7 @@ async def test_empty_feed_is_failed(): ...
 **Interfaces:**
 - Produces: `refresh_comments(context, permalink, config, on_snapshot, check_active=None) -> ScanOutcome` và `BrowserRuntime.refresh_comments(ref, permalink, config, on_snapshot, check_active=None)`. `ScanOutcome.checkpoint["comments_count"]: int`.
 
-- [ ] **Step 1: Chép test của CLI, viết test mới.** Test của CLI mở `file://`; đổi sang `serve` tại permalink có ID khớp với bài trong fixture.
+- [x] **Step 1: Chép test của CLI, viết test mới.** Test của CLI mở `file://`; đổi sang `serve` tại permalink có ID khớp với bài trong fixture.
 
 ```python
 async def test_unreadable_post_is_never_saved():
@@ -333,11 +333,11 @@ async def test_logged_out_permalink_is_failed(): ...  # FAILED / LOGIN_REQUIRED,
 async def test_navigation_error_is_failed(): ...  # content and comments outcome both FAILED
 ```
 
-- [ ] **Step 2: Chạy test.** Expected: test mới FAIL.
+- [x] **Step 2: Chạy test.** Expected: test mới FAIL.
 
-- [ ] **Step 3: Viết code.** ID bài lấy từ permalink bằng `extract_post_id_from_url`; chỉ khi permalink không có ID mới lấy từ bài đọc được. Nếu có hộp thoại chứa bài thì mọi thao tác (đổi bộ lọc, mở thêm, đọc) giới hạn trong hộp thoại đó.
+- [x] **Step 3: Viết code.** ID bài lấy từ permalink bằng `extract_post_id_from_url`; chỉ khi permalink không có ID mới lấy từ bài đọc được. Nếu có hộp thoại chứa bài thì mọi thao tác (đổi bộ lọc, mở thêm, đọc) giới hạn trong hộp thoại đó.
 
-- [ ] **Step 4: Chạy lại test, ruff, mypy.** Expected: PASS. **Commit** `feat: đọc bình luận của đúng bài`.
+- [x] **Step 4: Chạy lại test, ruff, mypy.** Expected: PASS. **Commit** `feat: đọc bình luận của đúng bài`.
 
 ---
 
@@ -396,7 +396,7 @@ Lệnh của `fbcrawler-probe` (argparse, đều nhận `--data <thư mục>`):
 | `summary` | In bảng tổng hợp |
 | `selftest` | Mở Chromium đi kèm ở chế độ ẩn với một trang tĩnh, thoát 0 nếu đọc được |
 
-- [ ] **Step 1: Viết test**
+- [x] **Step 1: Viết test**
 
 ```python
 def test_report_has_no_content_or_cookie():
@@ -432,11 +432,11 @@ async def test_logout_in_first_group_skips_the_rest(): ...
 
 Một lượt "tốt" khi `session_status == "READY"` và mọi nhóm có `feed_outcome` là `COMPLETE` hoặc `PARTIAL`, `posts_seen > 0`, và ít nhất một kết quả bình luận là `COMPLETE` hoặc `PARTIAL`.
 
-- [ ] **Step 2: Chạy test.** Expected: FAIL.
+- [x] **Step 2: Chạy test.** Expected: FAIL.
 
-- [ ] **Step 3: Viết code.** Đặt stdout và stderr sang UTF-8. Tạo tác vụ bằng `schtasks /Create /SC MINUTE /MO <n> /RU <user> /RP * /F`: Windows tự hỏi mật khẩu, chương trình không nhìn thấy. Lệnh trong `/TR` chỉ gồm exe và `run --config <probe.json>`. `windows_session_id` lấy bằng `ProcessIdToSessionId`, `boot_id` là thời điểm khởi động làm tròn đến phút; ngoài Windows lần lượt là `None` và chuỗi rỗng. Mã thoát của `run`: 0 lượt tốt, 3 không tốt, 1 lỗi chương trình.
+- [x] **Step 3: Viết code.** Đặt stdout và stderr sang UTF-8. Tạo tác vụ bằng `schtasks /Create /SC MINUTE /MO <n> /RU <user> /RP * /F`: Windows tự hỏi mật khẩu, chương trình không nhìn thấy. Lệnh trong `/TR` chỉ gồm exe và `run --config <probe.json>`. `windows_session_id` lấy bằng `ProcessIdToSessionId`, `boot_id` là thời điểm khởi động làm tròn đến phút; ngoài Windows lần lượt là `None` và chuỗi rỗng. Mã thoát của `run`: 0 lượt tốt, 3 không tốt, 1 lỗi chương trình.
 
-- [ ] **Step 4: Chạy lại test, ruff, mypy.** Expected: PASS. **Commit** `feat: chương trình thử chạy ngầm`.
+- [x] **Step 4: Chạy lại test, ruff, mypy.** Expected: PASS. **Commit** `feat: chương trình thử chạy ngầm`.
 
 ---
 
@@ -450,11 +450,11 @@ Một lượt "tốt" khi `session_status == "READY"` và mọi nhóm có `feed_
 - Consumes: `fbcrawler.probe.__main__`, lệnh `selftest`.
 - Produces: artifact `fbcrawler-probe-windows` gồm `fbcrawler-probe.exe`, `_internal/` và Chromium.
 
-- [ ] **Step 1: Viết `build_probe.py` và spec.** Đặt `PLAYWRIGHT_BROWSERS_PATH=0`, chạy `playwright install --no-shell chromium`, rồi PyInstaller `onedir` có console, tắt UPX. Script dừng với lỗi nếu trong `dist` không có `chrome.exe` (trên Windows), hoặc nếu có thư mục `chromium_headless_shell`.
+- [x] **Step 1: Viết `build_probe.py` và spec.** Đặt `PLAYWRIGHT_BROWSERS_PATH=0`, chạy `playwright install --no-shell chromium`, rồi PyInstaller `onedir` có console, tắt UPX. Script dừng với lỗi nếu trong `dist` không có `chrome.exe` (trên Windows), hoặc nếu có thư mục `chromium_headless_shell`.
 
-- [ ] **Step 2: Viết `probe.yml`.** Chạy tay và khi PR đụng `packaging/`, `scripts/build_probe.py` hoặc `src/fbcrawler/`. Trên `windows-latest`: build, chép `dist` sang `C:\Thử nghiệm crawl`, xóa biến `PLAYWRIGHT_BROWSERS_PATH`, chạy `fbcrawler-probe.exe selftest`, lưu artifact 14 ngày. Expected: mã thoát 0.
+- [x] **Step 2: Viết `probe.yml`.** Chạy tay và khi PR đụng `packaging/`, `scripts/build_probe.py` hoặc `src/fbcrawler/`. Trên `windows-latest`: build, chép `dist` sang `C:\Thử nghiệm crawl`, xóa biến `PLAYWRIGHT_BROWSERS_PATH`, chạy `fbcrawler-probe.exe selftest`, lưu artifact 14 ngày. Expected: mã thoát 0.
 
-- [ ] **Step 3: Viết `docs/thu-nghiem-chay-ngam.md`** cho người vận hành, từng bước bằng PowerShell:
+- [x] **Step 3: Viết `docs/thu-nghiem-chay-ngam.md`** cho người vận hành, từng bước bằng PowerShell:
   1. Dùng tài khoản Windows riêng cho crawl, và một tài khoản Facebook chấp nhận được rủi ro bị yêu cầu xác minh.
   2. Giải nén, chạy `selftest`.
   3. `login`, rồi `run` với một nhóm để kiểm tra bằng mắt là số bài hợp lý.
@@ -463,7 +463,7 @@ Một lượt "tốt" khi `session_status == "READY"` và mọi nhóm có `feed_
   6. Khởi động lại server một lần, không đăng nhập trong ít nhất 4 giờ.
   7. `summary`, gửi lại kết quả, rồi `remove-task`. Nêu rõ thư mục dữ liệu chứa session đăng nhập, không gửi cho ai.
 
-- [ ] **Step 4: Ghi tiêu chí kết luận vào cùng tài liệu**
+- [x] **Step 4: Ghi tiêu chí kết luận vào cùng tài liệu**
 
 | Kết quả | Kết luận |
 |---|---|
@@ -472,7 +472,7 @@ Một lượt "tốt" khi `session_status == "READY"` và mọi nhóm có `feed_
 | Chạy tay tốt, chạy ngầm không tốt | Chế độ không màn hình không dùng được: hỏi chủ dự án về phương án dự phòng ở mục 13.1 của thiết kế |
 | Facebook yêu cầu xác minh | Dừng thử, hỏi chủ dự án |
 
-- [ ] **Step 5: Cập nhật** `README.md` và bảng workflow. **Commit** `build: đóng gói bản thử cho Windows`.
+- [x] **Step 5: Cập nhật** `README.md` và bảng workflow. **Commit** `build: đóng gói bản thử cho Windows`.
 
 - [ ] **Step 6: Bàn giao.** Chủ dự án chạy bản thử theo tài liệu. Kế hoạch 2 chỉ bắt đầu sau khi có kết luận.
 
