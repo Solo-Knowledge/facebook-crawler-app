@@ -9,7 +9,9 @@ from playwright.async_api import BrowserContext, Error
 from fbcrawler.core.adapters.browser.page_state import (
     FACEBOOK_URL,
     detect_page_state,
+    is_facebook_url,
     session_account_id,
+    state_from_url,
 )
 from fbcrawler.core.domain.page_state import PageState
 from fbcrawler.core.domain.profiles import SessionCheck
@@ -29,9 +31,15 @@ async def check_session(context: BrowserContext) -> SessionCheck:
         response = await page.goto(
             FACEBOOK_URL, wait_until="domcontentloaded", timeout=NAVIGATION_TIMEOUT_MS
         )
-        if response is not None and response.status >= 500:
-            return _unreachable()
-        state = await detect_page_state(page)
+        # A checkpoint or login URL is conclusive even when served with an error status.
+        state = state_from_url(page.url)
+        if state is None:
+            if response is not None and response.status >= 400:
+                return _unreachable()
+            state = await detect_page_state(page)
+            # A proxy or captive portal says nothing about the session.
+            if not is_facebook_url(page.url):
+                return _unreachable()
         account_id = await session_account_id(context)
     except Error:
         return _unreachable()

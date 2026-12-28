@@ -56,7 +56,8 @@ def _first_segment(url: str) -> str:
     return urlsplit(url).path.lstrip("/").split("/", 1)[0].lower()
 
 
-def _state_from_url(url: str) -> PageState | None:
+def state_from_url(url: str) -> PageState | None:
+    """Return the state a Facebook URL gives away by itself, if any."""
     segment = _first_segment(url)
     if segment in ("checkpoint", "two_step_verification"):
         return PageState.CHALLENGED
@@ -68,7 +69,7 @@ def _state_from_url(url: str) -> PageState | None:
 async def _classify(page: Page) -> PageState | None:
     """Classify the current document; None if the page moved on while being read."""
     url = page.url
-    if state := _state_from_url(url):
+    if state := state_from_url(url):
         return state
     await page.wait_for_load_state("domcontentloaded")
     snapshot: _Snapshot = await page.evaluate(_SNAPSHOT_JS)

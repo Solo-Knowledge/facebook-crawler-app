@@ -86,20 +86,21 @@ async def test_offline_start_keeps_waiting(context: BrowserContext) -> None:
     async def offline(route: Route) -> None:
         await route.abort()
 
+    async def online(route: Route) -> None:
+        await route.fulfill(body=FEED, content_type="text/html")
+
     # A stored cookie must not count while the browser shows its own error page.
-    await serve(context, HOME + "unused", FEED)
-    await context.unroute("**/*")
     await context.route("**/*", offline)
+    await context.add_cookies(
+        [{"name": "c_user", "value": ACCOUNT_ID, "domain": ".facebook.com", "path": "/"}]
+    )
     task = start_login(context)
     await asyncio.sleep(1)
     assert not task.done()
 
-    await context.unroute("**/*")
-
-    async def online(route: Route) -> None:
-        await route.fulfill(body=FEED, content_type="text/html")
-
+    # The newer handler takes precedence, so no request is ever left unrouted.
     await context.route("**/*", online)
+    await context.unroute("**/*", offline)
     await context.pages[0].goto(HOME)
     assert await task == LoginResult("READY", ACCOUNT_ID)
 
@@ -125,7 +126,7 @@ async def test_closing_the_last_tab(context: BrowserContext) -> None:
     assert await task == LoginResult("CLOSED_BY_USER")
 
 
-async def test_another_tab_takes_over(context: BrowserContext) -> None:
+async def test_closing_the_first_of_two_tabs(context: BrowserContext) -> None:
     await serve(context, HOME, LOGIN_FORM, logged_in=False)
     task = start_login(context)
     await asyncio.sleep(0.5)
@@ -135,6 +136,27 @@ async def test_another_tab_takes_over(context: BrowserContext) -> None:
     await serve(context, HOME, FEED)
     await second.goto(HOME)
     assert await task == LoginResult("READY", ACCOUNT_ID)
+
+
+async def test_signing_in_on_a_second_tab(context: BrowserContext) -> None:
+    await serve(context, HOME, LOGIN_FORM, logged_in=False)
+    task = start_login(context)
+    await asyncio.sleep(0.5)
+    second = await context.new_page()
+    await serve(context, HOME, FEED)
+    await second.goto(HOME)
+    assert await task == LoginResult("READY", ACCOUNT_ID)
+
+
+@pytest.mark.parametrize("other", [LOGIN_FORM, FEED])
+async def test_checkpoint_tab_blocks_ready(context: BrowserContext, other: str) -> None:
+    await serve(context, HOME, other)
+    await serve(context, CHECKPOINT, FEED)
+    task = start_login(context, timeout=2)
+    await asyncio.sleep(0)
+    second = await context.new_page()
+    await second.goto(CHECKPOINT)
+    assert await task == LoginResult("TIMED_OUT")
 
 
 @pytest.mark.parametrize("delay", [0.0, 0.01, 0.05, 0.2])

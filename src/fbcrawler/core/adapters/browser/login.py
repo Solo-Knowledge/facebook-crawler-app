@@ -6,7 +6,7 @@ import asyncio
 import contextlib
 from dataclasses import dataclass
 
-from playwright.async_api import BrowserContext, Error, Page
+from playwright.async_api import BrowserContext, Error
 
 from fbcrawler.core.adapters.browser.page_state import (
     FACEBOOK_URL,
@@ -36,32 +36,31 @@ async def _is_alive(context: BrowserContext) -> bool:
     return True
 
 
+async def _signed_in(context: BrowserContext) -> bool:
+    """Whether some Facebook tab is usable and none is at a checkpoint."""
+    states = [await detect_page_state(page) for page in context.pages if is_facebook_url(page.url)]
+    return PageState.OK in states and PageState.CHALLENGED not in states
+
+
 async def _watch(context: BrowserContext, poll_seconds: float) -> LoginResult:
-    """Poll the login tab without ever navigating it after the first load."""
-    page: Page = context.pages[0] if context.pages else await context.new_page()
+    """Poll every tab without ever navigating after the first load."""
+    page = context.pages[0] if context.pages else await context.new_page()
     if not is_facebook_url(page.url):
         # Offline or slow: keep the window so the person can reload it.
         with contextlib.suppress(Error):
             await page.goto(FACEBOOK_URL, wait_until="domcontentloaded")
 
-    while True:
-        if page.is_closed():
-            if not context.pages:
-                return _CLOSED
-            page = context.pages[-1]
+    while context.pages:
         try:
             account_id = await session_account_id(context)
-            if (
-                account_id is not None
-                and is_facebook_url(page.url)
-                and await detect_page_state(page) is PageState.OK
-            ):
+            if account_id is not None and await _signed_in(context):
                 return LoginResult("READY", account_id)
         except Error:
-            # The page may be navigating or closing; a dead browser ends the wait.
+            # A tab may be navigating or closing; a dead browser ends the wait.
             if not await _is_alive(context):
                 return _CLOSED
         await asyncio.sleep(poll_seconds)
+    return _CLOSED
 
 
 async def interactive_login(
