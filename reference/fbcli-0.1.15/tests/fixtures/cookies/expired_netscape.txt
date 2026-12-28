@@ -1,0 +1,2 @@
+# Netscape HTTP Cookie File
+.facebook.com	TRUE	/	TRUE	1	xs	synthetic-expired-value

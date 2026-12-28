@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="utf-8">
+    <title>Synthetic Facebook Full Pipeline Fixture</title>
+</head>
+<body>
+    <div id="groups-container">
+        <div class="group-item" data-group-id="grp-101">
+            <span class="group-name">Hội Lập Trình Python</span>
+            <a class="group-link" href="/groups/grp-101">Vào nhóm</a>
+        </div>
+        <div class="group-item" data-group-id="grp-102">
+            <span class="group-name">Hội Nông Dân Việt Nam</span>
+            <a class="group-link" href="/groups/grp-102">Vào nhóm</a>
+        </div>
+    </div>
+
+    <div id="feed-container" data-group-id="grp-101">
+        <article class="feed-post" data-post-id="post-001">
+            <div class="author" data-author-id="user-1">Lập Trình Viên</div>
+            <time datetime="2026-10-24T08:00:00Z">24 tháng 10 lúc 08:00</time>
+            <div class="post-content">Bài viết thử nghiệm quy trình pipeline đầy đủ.</div>
+
+            <div class="attachments">
+                <div class="attachment" data-attachment-id="att-001" data-kind="IMAGE">
+                    <img src="/files/sample_image.jpg" alt="Thử nghiệm ảnh">
+                </div>
+                <div class="attachment" data-attachment-id="att-002" data-kind="DOCUMENT">
+                    <a href="/files/sample_document.pdf">Tài liệu hướng dẫn</a>
+                </div>
+            </div>
+
+            <div class="comments-section">
+                <button class="filter-comments" data-action="all-comments">All comments</button>
+                <div class="comments-list">
+                    <div class="comment" data-comment-id="c-001">
+                        <span class="comment-author">Người Bình Luận 1</span>
+                        <div class="comment-text">Bình luận cấp 1 chính thức.</div>
+                        <div class="replies">
+                            <div class="comment reply" data-comment-id="c-002" data-parent-id="c-001">
+                                <span class="comment-author">Người Phản Hồi 1</span>
+                                <div class="comment-text">Phản hồi cấp 2 chính thức.</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </article>
+    </div>
+</body>
+</html>

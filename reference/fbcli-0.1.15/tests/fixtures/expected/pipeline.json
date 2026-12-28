@@ -1,0 +1,13 @@
+{
+  "selected_group": "grp-101",
+  "unselected_group": "grp-102",
+  "posts_count": 1,
+  "comments_count": 2,
+  "files_count": 2,
+  "posts": [
+    {
+      "post_id": "post-001",
+      "content": "Bài viết thử nghiệm quy trình pipeline đầy đủ."
+    }
+  ]
+}

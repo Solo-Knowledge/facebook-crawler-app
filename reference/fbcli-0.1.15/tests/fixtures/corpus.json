@@ -1,0 +1,74 @@
+[
+  {
+    "name": "post_standard",
+    "html_file": "tests/fixtures/html/post_standard.html",
+    "expected_file": "tests/fixtures/html/post_standard.json",
+    "locale": "vi_VN",
+    "observed_at": "2026-10-24T12:00:00Z",
+    "provenance": "synthetic",
+    "tc_ids": ["TC-PARSE-01"]
+  },
+  {
+    "name": "post_album",
+    "html_file": "tests/fixtures/html/post_album.html",
+    "expected_file": "tests/fixtures/html/post_album.json",
+    "locale": "vi_VN",
+    "observed_at": "2026-10-24T12:00:00Z",
+    "provenance": "synthetic",
+    "tc_ids": ["TC-PARSE-04"]
+  },
+  {
+    "name": "comments_nested",
+    "html_file": "tests/fixtures/html/comments_nested.html",
+    "expected_file": "tests/fixtures/html/comments_nested.json",
+    "locale": "vi_VN",
+    "observed_at": "2026-10-24T12:00:00Z",
+    "provenance": "synthetic",
+    "tc_ids": ["TC-PARSE-02", "TC-PARSE-05"]
+  },
+  {
+    "name": "relative_times",
+    "html_file": "tests/fixtures/html/relative_times.html",
+    "expected_file": "tests/fixtures/html/relative_times.json",
+    "locale": "vi_VN",
+    "observed_at": "2026-10-24T12:00:00Z",
+    "provenance": "synthetic",
+    "tc_ids": ["TC-PARSE-03"]
+  },
+  {
+    "name": "anonymous",
+    "html_file": "tests/fixtures/html/anonymous.html",
+    "expected_file": "tests/fixtures/html/anonymous.json",
+    "locale": "vi_VN",
+    "observed_at": "2026-10-24T12:00:00Z",
+    "provenance": "synthetic",
+    "tc_ids": ["TC-PARSE-06"]
+  },
+  {
+    "name": "edited_before",
+    "html_file": "tests/fixtures/html/edited_before.html",
+    "expected_file": "tests/fixtures/html/edited_before.json",
+    "locale": "vi_VN",
+    "observed_at": "2026-10-24T10:00:00Z",
+    "provenance": "synthetic",
+    "tc_ids": ["TC-PARSE-07"]
+  },
+  {
+    "name": "edited_after",
+    "html_file": "tests/fixtures/html/edited_after.html",
+    "expected_file": "tests/fixtures/html/edited_after.json",
+    "locale": "vi_VN",
+    "observed_at": "2026-10-24T12:00:00Z",
+    "provenance": "synthetic",
+    "tc_ids": ["TC-PARSE-07"]
+  },
+  {
+    "name": "unsupported",
+    "html_file": "tests/fixtures/html/unsupported.html",
+    "expected_file": "tests/fixtures/html/unsupported.json",
+    "locale": "vi_VN",
+    "observed_at": "2026-10-24T12:00:00Z",
+    "provenance": "synthetic",
+    "tc_ids": ["TC-PARSE-08"]
+  }
+]

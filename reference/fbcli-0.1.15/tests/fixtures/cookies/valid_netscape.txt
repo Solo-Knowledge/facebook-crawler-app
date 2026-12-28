@@ -1,0 +1,5 @@
+# Netscape HTTP Cookie File
+.facebook.com	TRUE	/	TRUE	0	c_user	100000000000001
+#HttpOnly_.facebook.com	TRUE	/	TRUE	2000000000	xs	synthetic-session-value
+.facebook.com	TRUE	/groups	FALSE	2000000000	locale	vi_VN
+.facebook.com	TRUE	/	TRUE	1	old	synthetic-expired-value
