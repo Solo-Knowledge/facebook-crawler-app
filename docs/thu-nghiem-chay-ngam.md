@@ -16,7 +16,7 @@ Thời gian: khoảng nửa giờ thao tác, sau đó server tự chạy hơn m�
 
 Chương trình và dữ liệu phải nằm trên ổ đĩa cố định của server, ở đường dẫn ngắn. Không dùng ổ mạng được ánh xạ (mapped drive) hay đường dẫn `\\máy\thư-mục`: sau khi đăng xuất chúng không còn.
 
-Tài liệu này đặt chương trình ở `C:\fbprobe` và không dùng tùy chọn `--data`, nên dữ liệu nằm ở `%LOCALAPPDATA%\FacebookCrawlerProbe` của tài khoản crawl. Nếu bạn dùng `--data`, phải dùng **đúng một thư mục** cho `login`, `run`, `install-task` và `summary`. `login`, `run` và `install-task` cũng phải chạy bằng **cùng một tài khoản Windows**: phiên đăng nhập Facebook lưu cho tài khoản này thì tài khoản khác không đọc được.
+Tài liệu này đặt chương trình ở `C:\fbprobe` và không dùng tùy chọn `--data`, nên dữ liệu nằm ở `%LOCALAPPDATA%\FacebookCrawlerProbe` của tài khoản crawl. Nếu bạn dùng `--data`, phải dùng **đúng một thư mục** cho `login`, `run`, `install-task` và `summary`, và thư mục đó phải là **thư mục riêng của tài khoản crawl**: tài khoản khác trên server không được đọc (ví dụ nằm trong `C:\Users\<tài khoản crawl>`, không đặt ngay dưới `C:\`). `login`, `run` và `install-task` cũng phải chạy bằng **cùng một tài khoản Windows**: phiên đăng nhập Facebook lưu cho tài khoản này thì tài khoản khác không đọc được.
 
 > **Không gửi thư mục dữ liệu cho bất kỳ ai** (kể cả nén lại để "nhờ xem lỗi"). Trong đó có phiên đăng nhập Facebook: ai có nó có thể dùng tài khoản. Thứ duy nhất cần gửi về là **chữ** mà lệnh `summary` in ra.
 
@@ -25,7 +25,7 @@ Tài liệu này đặt chương trình ở `C:\fbprobe` và không dùng tùy c
 Mở **PowerShell** (không cần quyền quản trị). Kiểm tra ổ `C:` là ổ cố định:
 
 ```powershell
-(Get-Volume -DriveLetter C).DriveType
+[System.IO.DriveInfo]::new('C').DriveType
 ```
 
 Phải thấy `Fixed`.
@@ -92,6 +92,8 @@ whoami
 
 Phải là tên tài khoản crawl. Nếu Windows đã hỏi tên và mật khẩu của một tài khoản **khác** để mở cửa sổ này thì đóng lại: tác vụ sẽ thuộc nhầm tài khoản.
 
+Dùng **đúng các `--group` đã chạy thử ở bước 3**: có bao nhiêu nhóm thì lặp `--group` bấy nhiêu lần.
+
 ```powershell
 C:\fbprobe\fbcrawler-probe.exe install-task --group "https://www.facebook.com/groups/TEN-NHOM" --every-minutes 120
 ```
@@ -131,9 +133,17 @@ schtasks /Query /TN FacebookCrawlerProbe /V /FO LIST
 C:\fbprobe\fbcrawler-probe.exe summary
 ```
 
-`Last Result` là `0` nếu lượt tốt, `3` nếu lượt không tốt, `1` nếu lỗi. Trong `summary`, lượt vừa chạy phải ghi `không màn hình` và `tốt`. Nếu `2147943726` (`0x8007052E`) là sai mật khẩu: chạy lại `install-task`. Trong lúc tác vụ đang chạy, đừng chạy `login` hay `run` bằng tay (sẽ báo `BUSY`).
+`Last Result` là `0` nếu lượt tốt, `3` nếu lượt không tốt, `1` nếu lỗi. Trong `summary`, lượt vừa chạy (dòng cuối) phải ghi `không màn hình` và `tốt`. Nếu `2147943726` (`0x8007052E`) là sai mật khẩu: chạy lại `install-task`. Trong lúc tác vụ đang chạy, đừng chạy `login` hay `run` bằng tay (sẽ báo `BUSY`).
 
 ## Bước 5. Đăng xuất Windows và để yên ít nhất 24 giờ
+
+Bạn cần ghi lại **ba thời điểm**, theo đồng hồ của server, dạng `2026-12-28 14:30`: lúc đăng xuất, lúc khởi động lại, lúc đăng nhập lại để lấy kết quả. Lấy giờ của server bằng lệnh:
+
+```powershell
+Get-Date -Format "yyyy-MM-dd HH:mm"
+```
+
+Chạy lệnh đó, **chép kết quả ra máy của bạn** (thời điểm đăng xuất), rồi đăng xuất ngay:
 
 ```powershell
 logoff
@@ -141,43 +151,59 @@ logoff
 
 Phải **đăng xuất**. Đóng cửa sổ Remote Desktop chỉ là ngắt kết nối, phiên Windows vẫn còn và đợt thử không có giá trị.
 
-Ghi lại giờ bạn đăng xuất. Với `--every-minutes 120`, **12 lượt mất 24 giờ**. Lượt bạn chạy thử ở bước 4 cũng được đếm là `không màn hình`, nên hãy để khoảng 26 giờ để có đủ 12 lượt sau khi đăng xuất.
+Để yên ít nhất 24 giờ (với `--every-minutes 120`, **12 lượt mất 24 giờ**). Chỉ những lượt từ lúc đăng xuất đến lúc đăng nhập lại ở bước 7 mới được tính vào 12 lượt và tỉ lệ 90%; lượt chạy tay và lượt chạy thử tác vụ trước đó không được tính.
 
 ## Bước 6. Khởi động lại server một lần
 
-Đăng nhập lại, mở PowerShell bằng quyền quản trị:
+Đăng nhập bằng tài khoản crawl, mở PowerShell bằng quyền quản trị, ghi lại giờ (thời điểm khởi động lại) rồi khởi động lại **ngay**, không làm việc gì khác:
 
 ```powershell
+Get-Date -Format "yyyy-MM-dd HH:mm"
 Restart-Computer
 ```
+
+Vài phút đăng nhập này vẫn nằm trong khoảng được tính. Lượt nào tình cờ chạy đúng lúc đó cũng được đếm; vì vậy đừng nán lại.
 
 Sau đó **không đăng nhập trong ít nhất 4 giờ** (đủ để tác vụ chạy 2 lượt).
 
 ## Bước 7. Lấy kết quả và gỡ tác vụ
 
-Đăng nhập bằng tài khoản crawl:
+Đăng nhập bằng tài khoản crawl, mở PowerShell và ghi lại giờ ngay (thời điểm đăng nhập lại):
 
 ```powershell
-C:\fbprobe\fbcrawler-probe.exe summary
+Get-Date -Format "yyyy-MM-dd HH:mm"
+```
+
+In kết quả của đúng khoảng không đăng nhập, thay hai giờ bằng thời điểm đăng xuất và thời điểm đăng nhập lại của bạn (giữ dấu ngoặc kép):
+
+```powershell
+C:\fbprobe\fbcrawler-probe.exe summary --since "2026-12-28 14:30" --until "2026-12-29 20:15"
 ```
 
 Ví dụ:
 
 ```text
-Tổng số lượt: 17
-Lượt tốt: 17
+Chỉ tính các lượt từ 2026-12-28 14:30 đến trước 2026-12-29 20:15 (giờ của máy này, UTC+07:00). Không tính 2 lượt ngoài khoảng này.
+Tổng số lượt: 14
+Lượt tốt: 14
 Lượt tốt nhưng bằng chứng yếu (nhóm 0 bài có nội dung hoặc 0 bình luận): 0
-Lượt không có màn hình: 16, trong đó tốt: 16 (100.0%)
+Lượt không có màn hình: 14, trong đó tốt: 14 (100.0%)
 Số lần khởi động máy: 2
 Có lượt tốt không màn hình sau khi khởi động lại: có
 Trạng thái phiên ở lượt cuối: READY
-10 lượt gần nhất (giờ UTC):
+14 lượt trong khoảng (giờ của máy này):
   ...
 ```
 
-Giờ trong bảng là giờ UTC (giờ Việt Nam trừ 7). Nếu có lượt hỏng, bảng có thêm mục `Lý do thất bại thường gặp`.
+Rồi in thêm bảng tổng hợp toàn bộ:
 
-Bôi đen toàn bộ chữ bằng chuột trong cửa sổ PowerShell, nhấn Enter để sao chép, rồi **gửi đoạn chữ đó** cho chủ dự án. Chữ này chỉ có số đếm, trạng thái, id nhóm và dòng lỗi đã lược thông tin nhạy cảm. Tệp ghi đầy đủ là `%LOCALAPPDATA%\FacebookCrawlerProbe\probe-runs.jsonl` (nếu tệp bị chương trình khác giữ, có thêm `probe-runs-2.jsonl`; `summary` đọc cả hai).
+```powershell
+C:\fbprobe\fbcrawler-probe.exe summary
+```
+
+Nếu có lượt hỏng, bảng có thêm mục `Lý do thất bại thường gặp`.
+
+**Gửi cho chủ dự án: hai đoạn chữ và ba thời điểm.** Để sao chép, bôi đen chữ bằng chuột trong cửa sổ PowerShell rồi nhấn Enter. Chữ này chỉ có số đếm, trạng thái, id nhóm và dòng lỗi đã lược thông tin nhạy cảm. Tệp ghi đầy đủ là `%LOCALAPPDATA%\FacebookCrawlerProbe\probe-runs.jsonl` (nếu tệp bị chương trình khác giữ, có thêm `probe-runs-2.jsonl`; `summary` đọc cả hai).
 
 Gỡ tác vụ, trong PowerShell quản trị:
 
@@ -186,6 +212,17 @@ C:\fbprobe\fbcrawler-probe.exe remove-task
 ```
 
 Phải thấy `Đã xóa tác vụ.` Giữ nguyên thư mục dữ liệu cho tới khi có kết luận; không gửi nó cho ai.
+
+## Bước 8. Dọn dẹp sau khi có kết luận
+
+Thư mục dữ liệu đang giữ **một phiên đăng nhập Facebook còn dùng được**. Khi chủ dự án báo đã kết luận xong, đăng nhập bằng tài khoản crawl và xóa nó:
+
+```powershell
+Remove-Item -Recurse -Force "$env:LOCALAPPDATA\FacebookCrawlerProbe"
+Remove-Item -Recurse -Force C:\fbprobe
+```
+
+Nếu bạn đã dùng `--data`, xóa cả thư mục đó. Tài khoản crawl không còn cần quyền Administrators thì gỡ quyền.
 
 ## Tiêu chí kết luận
 
@@ -196,7 +233,7 @@ Phải thấy `Đã xóa tác vụ.` Giữ nguyên thư mục dữ liệu cho t�
 | Chạy tay tốt, chạy ngầm không tốt | Chế độ không màn hình không dùng được: hỏi chủ dự án về phương án dự phòng ở mục 13.1 của thiết kế |
 | Facebook yêu cầu xác minh | Dừng thử, hỏi chủ dự án |
 
-Đối chiếu với `summary`: dòng `Lượt không có màn hình` (số lượt và phần trăm tốt), dòng `Có lượt tốt không màn hình sau khi khởi động lại` và dòng `Trạng thái phiên ở lượt cuối`. Nếu có lượt "bằng chứng yếu", hãy nói rõ khi gửi kết quả.
+Đối chiếu với đoạn `summary` có `--since` và `--until`: dòng `Lượt không có màn hình` (số lượt và phần trăm tốt), dòng `Có lượt tốt không màn hình sau khi khởi động lại` và dòng `Trạng thái phiên ở lượt cuối`. Nếu có lượt "bằng chứng yếu", hãy nói rõ khi gửi kết quả.
 
 Nếu `summary` cho thấy `CHALLENGED`, chạy `remove-task` ngay. Chương trình không tìm cách vượt qua yêu cầu xác minh.
 

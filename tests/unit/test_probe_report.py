@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import threading
+import time
 from dataclasses import asdict, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -171,8 +173,8 @@ def test_summary_lists_failure_reasons_and_the_last_runs(tmp_path: Path) -> None
     assert "- 2 × LOGIN_REQUIRED" in text
     assert "- 1 × 123: feed FAILED (TIMED_OUT)" in text
     assert "- 1 × BROWSER_FAILED: Error: hỏng" in text
-    assert "2026-12-01T00:05" not in text
-    assert "2026-12-01T00:06" in text
+    assert local(datetime(2026, 12, 1, 0, 5, tzinfo=UTC)) not in text
+    assert local(datetime(2026, 12, 1, 0, 6, tzinfo=UTC)) in text
 
 
 def test_summary_shows_how_much_each_run_read(tmp_path: Path) -> None:
@@ -286,3 +288,105 @@ def test_error_text_is_redacted(message: str, kept: str, gone: str) -> None:
 def test_error_text_stays_short_and_names_the_kind() -> None:
     assert describe_error(TimeoutError()) == "TimeoutError"
     assert len(describe_error(RuntimeError("dài " * 500))) <= 250
+
+
+def moment(hour: int, minute: int = 0) -> datetime:
+    return datetime(2026, 12, 28, hour, minute, tzinfo=UTC)
+
+
+def at(hour: int, **changes: Any) -> ProbeRun:
+    return replace(RUN, started_at=moment(hour).isoformat(), **changes)
+
+
+def local(value: datetime) -> str:
+    return value.astimezone().isoformat(sep=" ", timespec="seconds")
+
+
+def test_summary_of_a_window_counts_only_its_runs(tmp_path: Path) -> None:
+    dead = at(2, session_status="LOGIN_REQUIRED", groups=())
+    path = write(tmp_path, at(0), at(1), dead, at(3), at(4, session_status="BUSY", groups=()))
+    text = summarize(path, since=moment(1), until=moment(4))
+    header = text.splitlines()[0]
+    assert header.startswith("Chỉ tính các lượt từ ")
+    assert f"{moment(1).astimezone():%Y-%m-%d %H:%M}" in header
+    assert f"đến trước {moment(4).astimezone():%Y-%m-%d %H:%M}" in header
+    assert "giờ của máy này, UTC" in header
+    assert header.endswith("Không tính 2 lượt ngoài khoảng này.")
+    assert "Tổng số lượt: 3" in text
+    assert "Lượt không có màn hình: 3, trong đó tốt: 2 (66.7%)" in text
+    assert "Trạng thái phiên ở lượt cuối: READY" in text
+    assert "BUSY" not in text
+    for hour in (1, 2, 3):  # the start is in the window, the end is not
+        assert local(moment(hour)) in text
+    assert local(moment(0)) not in text and local(moment(4)) not in text
+
+
+def test_summary_of_a_window_lists_all_of_its_runs(tmp_path: Path) -> None:
+    path = write(tmp_path, *(at(hour) for hour in range(14)))
+    text = summarize(path, since=moment(1))
+    assert "13 lượt trong khoảng (giờ của máy này):" in text
+    assert all(local(moment(hour)) in text for hour in range(1, 14))
+    assert "Không tính 1 lượt" in text
+    assert "10 lượt gần nhất (giờ của máy này):" in summarize(path)
+
+
+def test_a_window_after_the_reboot_still_sees_the_reboot(tmp_path: Path) -> None:
+    path = write(tmp_path, at(0), at(5, boot_id="2026-12-28T04:00Z"))
+    text = summarize(path, since=moment(4))
+    assert "Tổng số lượt: 1" in text
+    assert "sau khi khởi động lại: có" in text
+    assert "sau khi khởi động lại: chưa" in summarize(path, until=moment(4))
+
+
+def test_summary_of_an_empty_window(tmp_path: Path) -> None:
+    text = summarize(write(tmp_path, at(0)), since=moment(1), until=moment(2))
+    assert "Không có lượt nào trong khoảng này." in text
+    assert "Không tính 1 lượt" in text
+
+
+def test_a_start_time_that_is_no_time_is_a_damaged_line(tmp_path: Path) -> None:
+    path = write(
+        tmp_path, RUN, replace(RUN, started_at="x"), replace(RUN, started_at="2026-12-28T01:00")
+    )
+    text = summarize(path, since=moment(0))
+    assert "Tổng số lượt: 1" in text
+    assert "Bỏ qua 2 dòng hỏng" in text
+
+
+def test_a_failed_fsync_does_not_write_the_run_twice(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fsync(_: int) -> None:
+        raise OSError("disk")
+
+    monkeypatch.setattr(report.os, "fsync", fsync)
+    path = tmp_path / "probe-runs.jsonl"
+    recorder = RunRecorder(path, replace(RUN, session_status="HUNG"))
+    assert recorder.write(RUN) == RUN
+    assert recorder.hang() == RUN
+    assert len(path.read_text(encoding="utf-8").splitlines()) == 1
+
+
+def test_giving_up_does_not_wait_forever_for_a_stuck_log(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stuck, release = threading.Event(), threading.Event()
+
+    def append(path: Path, run: ProbeRun) -> Path:
+        stuck.set()
+        release.wait(30)
+        return path
+
+    monkeypatch.setattr(report, "append_run", append)
+    monkeypatch.setattr(report, "_LOCK_WAIT_SECONDS", 0.1)
+    recorder = RunRecorder(tmp_path / "probe-runs.jsonl", RUN)
+    writer = threading.Thread(target=recorder.write, args=[RUN])
+    writer.start()
+    try:
+        assert stuck.wait(10)
+        started = time.monotonic()
+        assert recorder.hang() is None
+        assert time.monotonic() - started < 10
+    finally:
+        release.set()
+        writer.join()

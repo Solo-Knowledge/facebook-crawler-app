@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -25,6 +26,8 @@ _ERROR_CHARS = 200
 _TELLING_LINES = (re.compile(r"\[err\]"), re.compile(r"(?i)exit ?code"))
 _OPEN_ATTEMPTS = 3
 _OPEN_RETRY_SECONDS = 0.5
+# Longer than a write that has to retry; a log stuck longer is not going to be written.
+_LOCK_WAIT_SECONDS = 10.0
 _USER_FOLDER = re.compile(r"(?i)([\\/]+(?:users|home)[\\/]+)[^\\/\n'\"]+")
 
 
@@ -140,7 +143,9 @@ def append_run(path: Path, run: ProbeRun) -> Path:
     with file:
         file.write(line.encode("utf-8", errors="replace"))
         file.flush()
-        os.fsync(file.fileno())
+        # The line is in the file now; failing here must not get it written a second time.
+        with contextlib.suppress(OSError):
+            os.fsync(file.fileno())
     return path
 
 
@@ -165,10 +170,17 @@ class RunRecorder:
         with self._lock:
             return self._write(run)
 
-    def hang(self) -> ProbeRun:
-        """Give the run up, unless it has been written already."""
-        with self._lock:
+    def hang(self) -> ProbeRun | None:
+        """Give the run up, unless it has been written already.
+
+        None if another thread is stuck writing the log: the program still has to end.
+        """
+        if not self._lock.acquire(timeout=_LOCK_WAIT_SECONDS):
+            return None
+        try:
             return self._write(self._hung)
+        finally:
+            self._lock.release()
 
     def _write(self, run: ProbeRun) -> ProbeRun:
         if self.written is None:
@@ -200,10 +212,11 @@ def _parse(line: bytes) -> ProbeRun | None:
         data = json.loads(line.decode("utf-8"))
         groups = tuple(_parse_group(group) for group in data["groups"])
         run = ProbeRun(**{**data, "groups": groups})
+        started = datetime.fromisoformat(run.started_at)
     except (ValueError, TypeError, KeyError):
         return None
     valid = (
-        isinstance(run.started_at, str)
+        started.tzinfo is not None
         and isinstance(run.session_status, str)
         and isinstance(run.windows_session_id, int | None)
         and isinstance(run.boot_id, str)
@@ -238,6 +251,10 @@ def _reasons(run: ProbeRun) -> list[str]:
     ]
 
 
+def _local(moment: datetime) -> str:
+    return moment.astimezone().isoformat(sep=" ", timespec="seconds")
+
+
 def _line(run: ProbeRun) -> str:
     if run.windows_session_id is None:
         desktop = "không rõ phiên"
@@ -249,7 +266,8 @@ def _line(run: ProbeRun) -> str:
         for group in run.groups
     )
     verdict = "tốt" if is_good(run) else "không tốt"
-    return f"  {run.started_at}  {desktop}  {run.session_status}  {verdict}  {groups}".rstrip()
+    started = _local(datetime.fromisoformat(run.started_at))
+    return f"  {started}  {desktop}  {run.session_status}  {verdict}  {groups}".rstrip()
 
 
 def _is_weak(run: ProbeRun) -> bool:
@@ -257,13 +275,14 @@ def _is_weak(run: ProbeRun) -> bool:
     return any(not group.posts_with_content or not group.comments_seen for group in run.groups)
 
 
-def _table(runs: list[ProbeRun]) -> list[str]:
-    boots = _boot_numbers(runs)
+def _table(
+    runs: list[ProbeRun], boots: list[int | None], first_boot: int | None, *, every_run: bool
+) -> list[str]:
+    """Report the runs; `first_boot` is that of the whole log, of which they may be a part."""
     good = sum(is_good(run) for run in runs)
     background = [run for run in runs if run.windows_session_id == 0]
     good_background = sum(is_good(run) for run in background)
     share = f" ({good_background / len(background):.1%})" if background else ""
-    first_boot = next((boot for boot in boots if boot is not None), None)
     after_reboot = any(
         boot is not None
         and first_boot is not None
@@ -288,13 +307,32 @@ def _table(runs: list[ProbeRun]) -> list[str]:
     if reasons:
         lines.append("Lý do thất bại thường gặp:")
         lines += [f"- {count} × {reason}" for reason, count in reasons.most_common(_TOP_REASONS)]
-    lines.append(f"{min(len(runs), _RECENT_RUNS)} lượt gần nhất (giờ UTC):")
-    lines += [_line(run) for run in runs[-_RECENT_RUNS:]]
+    listed = runs if every_run else runs[-_RECENT_RUNS:]
+    title = "trong khoảng" if every_run else "gần nhất"
+    lines.append(f"{len(listed)} lượt {title} (giờ của máy này):")
+    lines += [_line(run) for run in listed]
     return lines
 
 
-def summarize(path: Path) -> str:
-    """Return the report of the log, which may be missing or partly damaged."""
+def _window_line(since: datetime | None, until: datetime | None, left_out: int) -> str:
+    bounds = []
+    if since:
+        bounds.append(f"từ {since.astimezone():%Y-%m-%d %H:%M}")
+    if until:
+        bounds.append(f"{'đến ' if since else ''}trước {until.astimezone():%Y-%m-%d %H:%M}")
+    offset = (since or until or datetime.now()).astimezone().isoformat()[-6:]
+    return (
+        f"Chỉ tính các lượt {' '.join(bounds)} (giờ của máy này, UTC{offset}). "
+        f"Không tính {left_out} lượt ngoài khoảng này."
+    )
+
+
+def summarize(path: Path, since: datetime | None = None, until: datetime | None = None) -> str:
+    """Return the report of the log, which may be missing or partly damaged.
+
+    With `since` or `until`, only runs started in [since, until) are counted, and all of
+    them are listed. Both carry a time zone.
+    """
     parsed: list[ProbeRun | None] = []
     unreadable = []
     for file in (path, _spare(path)):
@@ -307,7 +345,27 @@ def summarize(path: Path) -> str:
             continue
         parsed += [_parse(line) for line in content.split(b"\n") if line.strip()]
     runs = sorted((run for run in parsed if run is not None), key=lambda run: run.started_at)
-    lines = _table(runs) if runs else ["Chưa có lượt nào được ghi."]
+    # Boots are numbered over the whole log, so that a window keeps sight of a reboot.
+    boots = _boot_numbers(runs)
+    first_boot = next((boot for boot in boots if boot is not None), None)
+    windowed = since is not None or until is not None
+    counted = []
+    for run, boot in zip(runs, boots, strict=True):
+        started = datetime.fromisoformat(run.started_at)
+        if (since is None or started >= since) and (until is None or started < until):
+            counted.append((run, boot))
+    lines = [_window_line(since, until, len(runs) - len(counted))] if windowed else []
+    if counted:
+        lines += _table(
+            [run for run, _ in counted],
+            [boot for _, boot in counted],
+            first_boot,
+            every_run=windowed,
+        )
+    elif runs:
+        lines.append("Không có lượt nào trong khoảng này.")
+    else:
+        lines.append("Chưa có lượt nào được ghi.")
     if skipped := len(parsed) - len(runs):
         lines.append(f"Bỏ qua {skipped} dòng hỏng trong tệp ghi.")
     return "\n".join(lines + unreadable)

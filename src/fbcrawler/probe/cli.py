@@ -13,6 +13,7 @@ import sys
 import tempfile
 import threading
 from collections.abc import Callable, Iterable
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -160,7 +161,8 @@ def _give_up(recorder: RunRecorder) -> None:
     code = 1
     # Nothing may keep the program alive, not even a log that cannot be written.
     try:
-        code = _exit_code(recorder.hang())
+        if run := recorder.hang():
+            code = _exit_code(run)
     finally:
         end_process_tree(code)
 
@@ -279,8 +281,24 @@ def _remove_task(args: argparse.Namespace) -> int:
     return 0
 
 
+def _local_time(text: str | None) -> datetime | None:
+    """Read a time typed by the operator, who means the clock of this machine."""
+    if text is None:
+        return None
+    try:
+        return datetime.strptime(text.strip(), "%Y-%m-%d %H:%M").astimezone()
+    except (ValueError, OverflowError, OSError) as error:
+        raise InputError(
+            f'Thời gian không hợp lệ: {text!r}. Viết dạng "2026-12-28 14:30", '
+            "theo giờ của máy này."
+        ) from error
+
+
 def _summary(args: argparse.Namespace) -> int:
-    say(summarize(_data_dir(args) / LOG_NAME))
+    since, until = _local_time(args.since), _local_time(args.until)
+    if since and until and since >= until:
+        raise InputError("Thời gian của --since phải trước thời gian của --until.")
+    say(summarize(_data_dir(args) / LOG_NAME, since, until))
     return 0
 
 
@@ -390,7 +408,13 @@ def _parser() -> _Parser:
         help="Số phút giữa hai lượt, từ 1 đến 1439 (mặc định 120)",
     )
     command("remove-task", _remove_task, "Xóa tác vụ định kỳ")
-    command("summary", _summary, "In bảng tổng hợp các lượt đã chạy")
+    summary = command("summary", _summary, "In bảng tổng hợp các lượt đã chạy")
+    for name, meaning in (("--since", "từ"), ("--until", "trước")):
+        summary.options.add_argument(
+            name,
+            metavar="THỜI_ĐIỂM",
+            help=f'Chỉ tính các lượt bắt đầu {meaning} "YYYY-MM-DD HH:MM" (giờ của máy này)',
+        )
     command("selftest", _selftest, "Kiểm tra Chromium đi kèm, không dùng mạng")
     return parser
 

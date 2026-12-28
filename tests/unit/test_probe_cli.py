@@ -7,13 +7,14 @@ import json
 import os
 import subprocess
 import sys
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from fbcrawler.probe import cli, runner
-from fbcrawler.probe.report import GroupResult, ProbeRun
+from fbcrawler.probe.report import GroupResult, ProbeRun, append_run
 from fbcrawler.probe.runner import ProbeConfig, group_url
 
 GROUP = "https://www.facebook.com/groups/123/"
@@ -179,6 +180,41 @@ def test_unexpected_error_is_one_redacted_line_and_recorded(
 def test_summary_command(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert cli.main(["summary", "--data", str(tmp_path)]) == 0
     assert "Chưa có lượt nào" in capsys.readouterr().out
+
+
+def test_summary_window_is_in_local_time(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    started = datetime.fromisoformat(GOOD.started_at).astimezone()
+    append_run(tmp_path / "probe-runs.jsonl", GOOD)
+    argv = ["summary", "--data", str(tmp_path)]
+    before = f"{started - timedelta(minutes=1):%Y-%m-%d %H:%M}"
+    at_start = f"{started:%Y-%m-%d %H:%M}"
+
+    assert cli.main([*argv, "--since", at_start]) == 0
+    assert "Tổng số lượt: 1" in capsys.readouterr().out
+    assert cli.main([*argv, "--since", before, "--until", at_start]) == 0
+    assert "Không có lượt nào trong khoảng này." in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "window",
+    [
+        ["--since", "hôm qua"],
+        ["--until", "2026-12-28"],
+        ["--since", "2026-13-01 10:00"],
+        ["--since", "2026-12-28 10:00", "--until", "2026-12-28 10:00"],
+    ],
+)
+def test_summary_rejects_a_bad_window(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], window: list[str]
+) -> None:
+    assert cli.main(["summary", "--data", str(tmp_path), *window]) == 1
+    out = capsys.readouterr()
+    assert out.out == ""
+    (line,) = out.err.splitlines()
+    assert line.startswith("Lỗi: ")
+    assert "tham số" not in line
 
 
 def test_default_data_folder(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
