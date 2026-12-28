@@ -1,0 +1,308 @@
+"""One probe run against a fake Facebook, plus the commands that need a browser."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import pytest
+from playwright.async_api import BrowserContext, BrowserType, Error
+
+from fbcrawler.core.adapters.browser.login import LoginResult
+from fbcrawler.core.adapters.browser.profile_lock import ProfileLock
+from fbcrawler.core.adapters.browser.runtime import BrowserRuntime
+from fbcrawler.core.config.paths import Paths
+from fbcrawler.core.domain.profiles import BrowserRef, Profile
+from fbcrawler.probe import cli
+from fbcrawler.probe.report import append_run, is_good
+from fbcrawler.probe.runner import PROFILE, Limits, ProbeConfig, run_probe
+from tests.support import comments, feed
+from tests.support.facebook import ACCOUNT_ID, serve
+
+HOME = "https://www.facebook.com/"
+FIRST = "https://www.facebook.com/groups/123/"
+SECOND = "https://www.facebook.com/groups/456/"
+BOTH = ProbeConfig((FIRST, SECOND))
+FAST = Limits(end_wait_ms=300)
+
+
+def feed_html(group: str, ids: tuple[int, ...]) -> str:
+    posts = [feed.post(post_id).replace("/groups/123/", f"/groups/{group}/") for post_id in ids]
+    return feed.feed_page(posts)
+
+
+def post_html(group: str, post_id: int) -> str:
+    inner = comments.comment_filter() + comments.comment(post_id, 900 + post_id)
+    page = comments.page([comments.article(post_id, inner)])
+    return page.replace("/groups/123/", f"/groups/{group}/")
+
+
+@dataclass
+class Site:
+    """The fake pages given to every browser the program opens."""
+
+    pages: dict[str, str] = field(default_factory=dict)
+    logged_in: bool = True
+    opened: list[bool] = field(default_factory=list)
+
+    async def install(self, context: BrowserContext) -> None:
+        for url, html in self.pages.items():
+            await serve(context, url, html, logged_in=self.logged_in)
+
+
+@pytest.fixture
+def site(monkeypatch: pytest.MonkeyPatch) -> Site:
+    site = Site()
+    site.pages[HOME] = "<html><body>Trang chủ giả</body></html>"
+    for group, ids in (("123", (1, 2, 3)), ("456", (4, 5))):
+        site.pages[f"https://www.facebook.com/groups/{group}/"] = feed_html(group, ids)
+        for post_id in ids:
+            url = f"https://www.facebook.com/groups/{group}/posts/{post_id}/"
+            site.pages[url] = post_html(group, post_id)
+
+    real_open = BrowserRuntime.open
+
+    async def open_on_fake_site(
+        self: BrowserRuntime, profile: Profile, headed: bool = False
+    ) -> BrowserRef:
+        ref = await real_open(self, profile, headed)
+        site.opened.append(headed)
+        await site.install(self.get_context(ref))
+        return ref
+
+    monkeypatch.setattr(BrowserRuntime, "open", open_on_fake_site)
+    return site
+
+
+def assert_profile_free(paths: Paths) -> None:
+    lock = ProfileLock(paths, PROFILE.id)
+    lock.acquire()
+    lock.release()
+
+
+@pytest.fixture
+def paths(tmp_path: Path) -> Paths:
+    return Paths.create(tmp_path)
+
+
+def fail_scan_of(
+    monkeypatch: pytest.MonkeyPatch, failing: str, instead: Callable[[], Awaitable[None]]
+) -> None:
+    real_scan = BrowserRuntime.scan_feed
+
+    async def scan(
+        self: BrowserRuntime, ref: BrowserRef, config: Any, on_post: Any, url: str, **kwargs: Any
+    ) -> Any:
+        if url == failing:
+            await instead()
+        return await real_scan(self, ref, config, on_post, url, **kwargs)
+
+    monkeypatch.setattr(BrowserRuntime, "scan_feed", scan)
+
+
+async def test_good_run_counts_posts_and_comments(site: Site, paths: Paths) -> None:
+    run = await run_probe(paths, BOTH, limits=FAST)
+    assert (run.session_status, run.error) == ("READY", None)
+    first, second = run.groups
+    assert (first.group, second.group) == ("123", "456")
+    assert (first.feed_outcome, first.feed_stop_reason) == ("COMPLETE", "EXHAUSTED")
+    assert (first.posts_seen, first.posts_with_content, first.posts_with_time) == (3, 3, 3)
+    assert first.comment_outcomes == ("COMPLETE", "COMPLETE")
+    assert (first.comments_seen, second.comments_seen) == (2, 2)
+    assert first.seconds > 0
+    assert is_good(run)
+    assert site.opened == [False]
+    assert_profile_free(paths)
+
+
+async def test_no_comment_reads_means_the_run_is_not_good(site: Site, paths: Paths) -> None:
+    run = await run_probe(paths, ProbeConfig((FIRST,), comment_posts=0), limits=FAST)
+    assert run.groups[0].comment_outcomes == ()
+    assert not is_good(run)
+
+
+async def test_report_has_no_content_or_cookie(site: Site, paths: Paths) -> None:
+    for url, html in site.pages.items():
+        site.pages[url] = html.replace("giả", "NOIDUNG").replace("Người", "TENNGUOI")
+    run = await run_probe(paths, BOTH, limits=FAST)
+    assert run.groups[0].comments_seen
+    log = paths.base / "probe-runs.jsonl"
+    append_run(log, run)
+    text = log.read_text(encoding="utf-8")
+    for secret in ("NOIDUNG", "TENNGUOI", ACCOUNT_ID, "c_user", "/posts/"):
+        assert secret not in text
+
+
+async def test_dead_session_skips_groups(site: Site, paths: Paths) -> None:
+    site.logged_in = False
+    run = await run_probe(paths, BOTH, limits=FAST)
+    assert (run.session_status, run.groups) == ("LOGIN_REQUIRED", ())
+    assert_profile_free(paths)
+
+
+async def test_one_failing_group_does_not_stop_the_next(
+    site: Site, paths: Paths, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def crash() -> None:
+        raise RuntimeError("Người Giả viết gì đó")
+
+    fail_scan_of(monkeypatch, FIRST, crash)
+    run = await run_probe(paths, BOTH, limits=FAST)
+    first, second = run.groups
+    assert (first.feed_outcome, first.feed_stop_reason) == ("FAILED", "RuntimeError")
+    assert second.feed_outcome == "COMPLETE"
+    assert run.session_status == "READY"
+
+
+async def test_a_group_that_cannot_be_loaded_does_not_stop_the_next(
+    site: Site, paths: Paths
+) -> None:
+    del site.pages[FIRST]
+    run = await run_probe(paths, BOTH, limits=FAST)
+    assert [group.feed_stop_reason for group in run.groups] == ["NAVIGATION_FAILED", "EXHAUSTED"]
+
+
+async def test_logout_in_first_group_skips_the_rest(site: Site, paths: Paths) -> None:
+    site.pages[FIRST] = feed.LOGIN_FORM
+    run = await run_probe(paths, BOTH, limits=FAST)
+    assert run.session_status == "LOGIN_REQUIRED"
+    assert [group.feed_stop_reason for group in run.groups] == ["LOGIN_REQUIRED"]
+
+
+async def test_logout_during_a_comment_read_ends_the_run(site: Site, paths: Paths) -> None:
+    site.pages[comments.permalink(1)] = feed.LOGIN_FORM
+    run = await run_probe(paths, BOTH, limits=FAST)
+    assert run.session_status == "LOGIN_REQUIRED"
+    (group,) = run.groups
+    assert group.comment_outcomes == ("FAILED",)
+
+
+async def test_a_hanging_group_times_out(
+    site: Site, paths: Paths, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def hang() -> None:
+        await asyncio.Event().wait()
+
+    fail_scan_of(monkeypatch, FIRST, hang)
+    run = await run_probe(paths, BOTH, limits=Limits(end_wait_ms=300, group_seconds=10))
+    first, second = run.groups
+    assert (first.feed_outcome, first.feed_stop_reason) == ("FAILED", "TIMED_OUT")
+    assert second.feed_outcome == "COMPLETE"
+
+
+async def test_cancellation_propagates_and_closes_the_browser(
+    site: Site, paths: Paths, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    hanging = asyncio.Event()
+
+    async def hang() -> None:
+        hanging.set()
+        await asyncio.Event().wait()
+
+    fail_scan_of(monkeypatch, FIRST, hang)
+    task = asyncio.create_task(run_probe(paths, BOTH, limits=FAST))
+    await hanging.wait()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert_profile_free(paths)
+
+
+async def test_busy_profile_is_recorded(paths: Paths) -> None:
+    lock = ProfileLock(paths, PROFILE.id)
+    lock.acquire()
+    try:
+        run = await run_probe(paths, BOTH, limits=FAST)
+    finally:
+        lock.release()
+    assert (run.session_status, run.groups) == ("BUSY", ())
+    assert run.error and "SessionBusyError" in run.error
+
+
+async def test_browser_that_cannot_open_is_recorded(
+    paths: Paths, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def launch(self: BrowserType, **kwargs: Any) -> Any:
+        raise Error(f"Executable doesn't exist at {Path.home()}/ms-playwright/chrome\nlog")
+
+    monkeypatch.setattr(BrowserType, "launch_persistent_context", launch)
+    run = await run_probe(paths, BOTH, limits=FAST)
+    assert (run.session_status, run.groups) == ("BROWSER_FAILED", ())
+    assert run.error and "Executable doesn't exist" in run.error
+    assert str(Path.home()) not in run.error
+    assert_profile_free(paths)
+
+
+@pytest.fixture
+def headless_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Let `login` ask for a window on a machine that has no screen."""
+    real_launch = BrowserType.launch_persistent_context
+
+    async def launch(self: BrowserType, **kwargs: Any) -> Any:
+        return await real_launch(self, **{**kwargs, "headless": True})
+
+    monkeypatch.setattr(BrowserType, "launch_persistent_context", launch)
+
+
+@pytest.mark.parametrize(
+    ("result", "logged_in", "code", "message"),
+    [
+        ("READY", True, 0, "Đăng nhập thành công"),
+        # The watcher can be fooled by a stale cookie, so the session is checked again.
+        ("READY", False, 1, "chưa dùng được"),
+        ("CLOSED_BY_USER", True, 1, "đóng cửa sổ"),
+        ("TIMED_OUT", True, 1, "Hết thời gian"),
+    ],
+)
+async def test_login(
+    site: Site,
+    tmp_path: Path,
+    headless_only: None,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    result: str,
+    logged_in: bool,
+    code: int,
+    message: str,
+) -> None:
+    async def sign_in(context: BrowserContext) -> LoginResult:
+        return LoginResult(result, ACCOUNT_ID if result == "READY" else None)
+
+    site.logged_in = logged_in
+    monkeypatch.setattr(cli, "interactive_login", sign_in)
+    assert await asyncio.to_thread(cli.main, ["login", "--data", str(tmp_path)]) == code
+    out = capsys.readouterr()
+    assert message in out.out + out.err
+    assert ACCOUNT_ID not in out.out + out.err
+    assert site.opened == [True]
+    assert_profile_free(Paths.create(tmp_path))
+
+
+def test_login_while_the_profile_is_busy(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    lock = ProfileLock(Paths.create(tmp_path), PROFILE.id)
+    lock.acquire()
+    try:
+        assert cli.main(["login", "--data", str(tmp_path)]) == 1
+    finally:
+        lock.release()
+    assert "đang được sử dụng" in capsys.readouterr().err
+
+
+def test_selftest(capsys: pytest.CaptureFixture[str]) -> None:
+    assert cli.main(["selftest"]) == 0
+    assert "Chrome/" in capsys.readouterr().out
+
+
+def test_run_command_logs_a_good_run(
+    site: Site, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert cli.main(["run", "--data", str(tmp_path), "--group", FIRST]) == 0
+    line = (tmp_path / "probe-runs.jsonl").read_text(encoding="utf-8")
+    assert json.loads(line)["groups"][0]["posts_seen"] == 3
+    assert "Lượt tốt" in capsys.readouterr().out
