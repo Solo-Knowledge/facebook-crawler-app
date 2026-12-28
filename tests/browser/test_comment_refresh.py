@@ -58,6 +58,7 @@ async def test_refresh_comments_exhausted_complete(tmp_path: Path) -> None:
             permalink=PAGINATION_URL,
             config=config,
             on_snapshot=_on_snapshot,
+            end_wait_ms=600,
         )
 
         assert outcome.observation.comments_outcome == "COMPLETE"
@@ -114,6 +115,7 @@ async def test_refresh_comments_budget_partial(tmp_path: Path) -> None:
             permalink=PAGINATION_URL,
             config=config,
             on_snapshot=_on_snapshot,
+            end_wait_ms=600,
         )
 
         assert outcome.observation.comments_outcome == "PARTIAL"
@@ -157,6 +159,7 @@ async def test_refresh_comments_missing_filter_unverified(tmp_path: Path) -> Non
             permalink=POST_URL,
             config=config,
             on_snapshot=_on_snapshot,
+            end_wait_ms=600,
         )
 
         assert outcome.observation.comments_outcome == "UNVERIFIED"

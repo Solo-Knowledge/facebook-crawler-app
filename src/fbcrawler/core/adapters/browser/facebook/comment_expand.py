@@ -22,13 +22,14 @@ _EXPAND = re.compile(
 )
 # "ẩn danh" means anonymous, it does not collapse anything.
 _COLLAPSE = re.compile(r"^(ẩn(?!\s+danh)|hide)(\s|$)", re.IGNORECASE)
-# The number of comments of a post, which unfolds nothing.
-_COUNTER = re.compile(r"^\d[\d.,]*\s*[km]?\s*(bình luận|comments?)$", re.IGNORECASE)
+# The numbers of comments and shares of a post, which unfold nothing.
+_COUNTER = re.compile(
+    r"^(\d[\d.,]*\s*[km]?\s*(bình luận|comments?|lượt chia sẻ|shares?)[\s·•]*)+$",
+    re.IGNORECASE,
+)
 _NAMES_NOUN = re.compile(_NOUN, re.IGNORECASE)
 _MAX_ATTEMPTS = 20
 _MAX_STALLS = 3
-# How long comments loaded by scrolling may take when nothing shows that they are coming.
-_SCROLL_WAIT_MS = 1500
 # Comments count as loaded once nothing changed for this many polls.
 _QUIET_TICKS = 4
 _LABELS_JS = "elements => elements.map(element => element.innerText || '')"
@@ -116,9 +117,8 @@ async def _scroll_for_more(
     last = comments.last if await comments.count() else scope
     with contextlib.suppress(PlaywrightError):
         await last.evaluate(_SCROLL_JS, timeout=1000)
-    quiet_ms = min(wait_ms, _SCROLL_WAIT_MS)
-    loop_ms = wait_ms if await is_loading(scope) else quiet_ms
-    async for _ in ticks(loop_ms, check_active):
+    # Nothing need show that more is coming, so the whole wait is given.
+    async for _ in ticks(wait_ms, check_active):
         if await count_comments(scope, post_id) > before:
             return True
     return False

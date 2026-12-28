@@ -10,12 +10,15 @@ from fbcrawler.core.adapters.browser.facebook.comment_parser import (
 )
 
 SCOPE_ATTRIBUTE = "data-fbc-scope"
+# Set on the article of the wanted post, when the page has one that can be it.
+OWN_POST_ATTRIBUTE = "data-fbc-post"
 # "comment": to be read. "foreign": a comment of another post. "post": a post, not a comment.
 # "unknown": an article that cannot be told apart. "outside": in some other dialog.
 # Only numeric ids are compared: one post can have both a pfbid and a numeric id.
-_KINDS_JS = f"""(elements, [selector, postId, scopeAttribute]) => {{
+_KINDS_JS = f"""(elements, [selector, postId, scopeAttribute, ownAttribute]) => {{
     const marked = {IS_MARKED_JS};
     const scope = document.querySelector(`[${{scopeAttribute}}]`);
+    const own = document.querySelector(`[${{ownAttribute}}]`);
     const numeric = /^\\d+$/.test(postId);
     const body = 'div[dir="auto"], [data-ad-rendering-role="story_message"], '
         + 'div[data-ad-preview="message"]';
@@ -39,6 +42,13 @@ _KINDS_JS = f"""(elements, [selector, postId, scopeAttribute]) => {{
     }};
     const postNamesOther = node =>
         namesOther(ownLinks(node).filter(a => !isCommentLink(a) && !a.closest(body)));
+    // Whether an article or feed item around a comment belongs to some other post.
+    const otherPost = node => node !== own && !node.contains(own);
+    const insideOtherPost = chain => {{
+        if (chain.some(node => !marked(node, selector) && otherPost(node))) return true;
+        const item = chain[0].parentElement?.closest('[aria-posinset]');
+        return !!item && otherPost(item);
+    }};
     return elements.map(element => {{
         const dialog = element.closest('[role="dialog"]');
         if (dialog && scope && !dialog.contains(scope)) return 'outside';
@@ -47,7 +57,7 @@ _KINDS_JS = f"""(elements, [selector, postId, scopeAttribute]) => {{
             chain.push(node);
         }}
         if (chain.some(node => marked(node, selector))) {{
-            const foreign = chain.some(node => marked(node, selector)
+            const foreign = insideOtherPost(chain) || chain.some(node => marked(node, selector)
                 ? commentNamesOther(node) : postNamesOther(node));
             return foreign ? 'foreign' : 'comment';
         }}
@@ -63,7 +73,7 @@ _KINDS_JS = f"""(elements, [selector, postId, scopeAttribute]) => {{
 async def article_kinds(scope: Locator, post_id: str) -> list[str]:
     """Classify, in document order, the elements the comment parser would look at."""
     kinds: list[str] = await scope.locator(COMMENT_SELECTOR).evaluate_all(
-        _KINDS_JS, [COMMENT_SELECTOR, post_id, SCOPE_ATTRIBUTE]
+        _KINDS_JS, [COMMENT_SELECTOR, post_id, SCOPE_ATTRIBUTE, OWN_POST_ATTRIBUTE]
     )
     return kinds
 

@@ -13,7 +13,10 @@ from fbcrawler.core.adapters.browser.facebook.comment_parser import (
     COMMENT_SELECTOR,
     comment_flags,
 )
-from fbcrawler.core.adapters.browser.facebook.comment_scope import SCOPE_ATTRIBUTE
+from fbcrawler.core.adapters.browser.facebook.comment_scope import (
+    OWN_POST_ATTRIBUTE,
+    SCOPE_ATTRIBUTE,
+)
 from fbcrawler.core.adapters.browser.facebook.page_helpers import ARTICLES, ticks
 from fbcrawler.core.adapters.browser.facebook.post_parser import parse_post
 from fbcrawler.core.domain.observations import PostDraft
@@ -29,6 +32,8 @@ POST_CONTENT = (
 # A dialog that is still loading is not an interstitial either.
 KEPT_DIALOGS = f'{POST_CONTENT}, [role="progressbar"]'
 _STORY = '[data-ad-rendering-role="story_message"], div[data-ad-preview="message"]'
+# What a dialog that only interrupts offers, and a post that is still loading does not.
+_INTERSTITIAL = 'button:has-text("Not Now"), button:has-text("Để sau")'
 # A post unit is an outermost article, or a feed item that has no article inside.
 _OUTERMOST_JS = """elements => elements.map(element =>
     element.matches('div[role="article"]')
@@ -84,20 +89,48 @@ async def _dialogs(page: Page) -> list[Locator]:
     return found
 
 
+async def _dialog_state(page: Page, post_id: str | None) -> tuple[bool, bool]:
+    """Tell whether a dialog shows the post, and whether one might still turn out to."""
+    pending = False
+    for dialog in await page.locator('[role="dialog"]').all():
+        if not await dialog.is_visible():
+            continue
+        units = await _post_units(dialog)
+        if _match(units, post_id):
+            return True, False
+        # A dialog showing another readable post will not become this one.
+        if not any(unit.post for unit in units):
+            pending |= not await dialog.locator(_INTERSTITIAL).count()
+    return False, pending
+
+
 async def wait_for_post(
     page: Page, post_id: str | None, wait_ms: int, check_active: Callable[[], None]
 ) -> None:
-    """Wait, for at most `wait_ms`, until the post can be read; it may open in a late dialog."""
+    """Wait, for at most `wait_ms`, until the post can be read; it may open in a late dialog.
+
+    The post on the page behind is not enough while a dialog is open that may yet hold it.
+    """
     async for _ in ticks(wait_ms, check_active):
         with contextlib.suppress(PlaywrightError):
-            if _match(await _post_units(page), post_id):
+            shown, pending = await _dialog_state(page, post_id)
+            if shown or (not pending and _match(await _post_units(page), post_id)):
                 return
 
 
-async def _mark(element: Locator) -> Locator:
-    """Pin an element down, so that later changes of the page cannot move the scope."""
-    await element.evaluate("(element, name) => element.setAttribute(name, '')", SCOPE_ATTRIBUTE)
-    return element.page.locator(f"[{SCOPE_ATTRIBUTE}]")
+async def _set_flag(element: Locator, name: str) -> None:
+    await element.evaluate("(element, name) => element.setAttribute(name, '')", name)
+
+
+async def _mark(scope: Locator, own: list[_Unit]) -> Locator:
+    """Pin down the scope and the post in it, so that later changes cannot move them.
+
+    `own` holds the unit of the wanted post, or nothing if no single article can be it.
+    """
+    if len(own) == 1:
+        await _set_flag(own[0].element, OWN_POST_ATTRIBUTE)
+    await _set_flag(scope, SCOPE_ATTRIBUTE)
+    return scope.page.locator(f"[{SCOPE_ATTRIBUTE}]")
 
 
 async def _is_post(unit: _Unit) -> bool:
@@ -112,7 +145,7 @@ async def _matching_dialog(
         if unit := _match(units, post_id):
             # In a dialog that holds other posts too, only the post itself is safe to read.
             shared = any([await _is_post(other) for other in units if other is not unit])
-            return Target(unit.post, await _mark(unit.element if shared else dialog))
+            return Target(unit.post, await _mark(unit.element if shared else dialog, [unit]))
     return None
 
 
@@ -120,7 +153,7 @@ async def _unreadable_dialog(dialogs: list[tuple[Locator, list[_Unit]]]) -> Targ
     for dialog, units in dialogs:
         # A dialog showing some other readable post is that post's dialog.
         if not any(unit.post for unit in units):
-            return Target(None, await _mark(dialog))
+            return Target(None, await _mark(dialog, units))
     return None
 
 
@@ -133,8 +166,9 @@ async def _on_page(page: Page, post_id: str | None) -> Target | None:
         if not others:
             main = page.locator('[role="main"]')
             holds = await main.count() and await main.first.locator(ARTICLES).count()
-            return Target(unit.post, await _mark(main.first if holds else page.locator("body")))
-        return Target(unit.post, await _mark(unit.element))
+            scope = main.first if holds else page.locator("body")
+            return Target(unit.post, await _mark(scope, [unit]))
+        return Target(unit.post, await _mark(unit.element, [unit]))
     if post_id is None:
         return None
     if not units and not any(await comment_flags(page.locator(COMMENT_SELECTOR))):
@@ -142,7 +176,7 @@ async def _on_page(page: Page, post_id: str | None) -> Target | None:
     # A lone unreadable article can only be the wanted post; anything more is ambiguous.
     if len(units) > 1 or any(other.post for other in units):
         return Target(None, None)
-    return Target(None, await _mark(page.locator("body")))
+    return Target(None, await _mark(page.locator("body"), units))
 
 
 async def find_target(page: Page, post_id: str | None) -> Target | None:

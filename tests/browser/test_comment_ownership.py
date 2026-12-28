@@ -172,7 +172,8 @@ async def test_unreadable_post_never_has_complete_comments(
 
 
 async def test_unreadable_post_keeps_partial_comments(context: BrowserContext) -> None:
-    post = article(111, OWN + button("View 3 more comments"), readable=False)
+    folded = linking_comment() + button("View 3 more comments")
+    post = article(111, comment_filter() + folded, readable=False)
     result = await refresh(context, page([post]))
 
     assert result.outcomes == ("UNVERIFIED", "PARTIAL")
@@ -259,3 +260,63 @@ async def test_removed_comments_are_not_unreadable(context: BrowserContext) -> N
 
     assert result.outcomes == ("COMPLETE", "COMPLETE")
     assert result.outcome.observation.evidence["unreadable_comments"] == 0
+
+
+PFBID_NEIGHBOUR = article(111, comment(111, 11)).replace("posts/111", "posts/pfbid0abc")
+UNLINKED = '<div role="article" data-commentid="11"><div dir="auto">z</div></div>'
+STORY = '<div data-ad-rendering-role="story_message">khác</div>'
+
+
+@pytest.mark.parametrize(
+    "neighbour",
+    [
+        PFBID_NEIGHBOUR,
+        f'<div role="article">{STORY}{UNLINKED}</div>',
+        f'<div role="article">{UNLINKED}</div>',
+        f'<div aria-posinset="2">{STORY}{UNLINKED}</div>',
+    ],
+)
+async def test_comment_inside_another_post_is_foreign(
+    context: BrowserContext, neighbour: str
+) -> None:
+    html = page([article(222, OWN)], script=later(neighbour, 900))
+    result = await refresh(context, html, wait_ms=1500)
+
+    assert result.ids == {"21"}
+    assert result.outcomes == ("COMPLETE", "PARTIAL")
+    assert result.outcome.stop_reason == "FOREIGN_COMMENTS"
+
+
+async def test_comments_arriving_long_after_the_scroll_are_read(context: BrowserContext) -> None:
+    body = article(222, OWN) + '<div style="height:1500px"></div><i id="end">.</i>'
+    html = dialog(f'<div style="height:300px;overflow:auto">{body}</div>')
+    script = (
+        "new IntersectionObserver((e, o) => { if (e[0].isIntersecting) { o.disconnect(); "
+        "setTimeout(() => document.getElementById('end').insertAdjacentHTML('beforebegin', "
+        f"{js(comment(222, 22))}), 2500); }} }}).observe(document.getElementById('end'));"
+    )
+    result = await refresh(context, page([html], script=script), wait_ms=5000)
+
+    assert result.ids == {"21", "22"}
+    assert result.outcomes == ("COMPLETE", "COMPLETE")
+
+
+async def test_loading_dialog_is_preferred_over_the_feed_behind_it(
+    context: BrowserContext,
+) -> None:
+    skeleton = dialog("<p>Đang tải</p>").replace('role="dialog"', 'role="dialog" id="d"')
+    script = (
+        "setTimeout(() => document.getElementById('d')?.insertAdjacentHTML('beforeend', "
+        f"{js(article(222, OWN))}), 800);"
+    )
+    result = await refresh(context, page([article(222), skeleton], script=script), wait_ms=2500)
+
+    assert result.ids == {"21"}
+    assert result.outcomes == ("COMPLETE", "COMPLETE")
+
+
+async def test_counter_with_shares_is_not_folded(context: BrowserContext) -> None:
+    counters = button("3 bình luận 2 lượt chia sẻ") + button("12 comments · 1 share")
+    result = await refresh(context, page([article(222, counters + OWN)]))
+
+    assert result.outcomes == ("COMPLETE", "COMPLETE")

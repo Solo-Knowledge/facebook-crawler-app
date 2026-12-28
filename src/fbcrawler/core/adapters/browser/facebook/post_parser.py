@@ -124,11 +124,28 @@ async def parse_post(article: Locator) -> PostDraft | None:
         "    const href = el.getAttribute('href') || '';"
         "    return /comment_id=|reply_comment_id=/.test(href) && /\\/(?:posts|permalink)\\/\\d+(?:\\/|$)/.test(new URL(href, 'https://www.facebook.com').pathname);"
         "  }));"
+        # With no usable link of its own, a post is known by where its comments say they
+        # are: their own permalinks, never a link written in their text.
+        "  const fromComments = () => {"
+        "    const found = new Map();"
+        "    for (const a of root.querySelectorAll('a[href]')) {"
+        "      const owner = a.closest(selector);"
+        "      if (!owner || owner === root || !root.contains(owner) || !marked(owner, selector)) continue;"
+        "      if (a.closest('div[dir=\"auto\"]')) continue;"
+        "      const url = new URL(a.getAttribute('href'), 'https://www.facebook.com');"
+        "      if (!url.searchParams.has('comment_id')) continue;"
+        "      const id = /\\/(?:posts|permalink)\\/(\\d+)(?:\\/|$)/.exec(url.pathname)?.[1];"
+        "      if (id) found.set(id, a.getAttribute('href'));"
+        "    }"
+        # Comments that disagree identify nothing.
+        "    return found.size === 1 ? [...found.values()][0] : '';"
+        "  };"
         "  return {"
         "    authorName: author?.textContent?.trim() || author?.getAttribute('aria-label') || null,"
         "    authorHref: author?.getAttribute('href') || '',"
         "    content: content?.textContent?.trim() || '',"
         "    postHref: postLink?.getAttribute('href') || '',"
+        "    commentHref: root.querySelector('[data-ad-rendering-role=\"story_message\"]') ? fromComments() : '',"
         "    links: links.map(el => ({href: el.getAttribute('href') || '', label: el.getAttribute('aria-label') || el.textContent?.trim() || ''}))"
         "  };"
         "}",
@@ -148,6 +165,8 @@ async def parse_post(article: Locator) -> PostDraft | None:
             if cand:
                 candidate = link.get("href", "")
                 break
+
+    candidate = candidate or fields.get("commentHref", "")
 
     permalink = canonical_post_permalink(candidate) if candidate else None
     post_id = extract_post_id_from_url(permalink) if permalink else None

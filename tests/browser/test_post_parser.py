@@ -158,3 +158,41 @@ async def test_feed_item_wrapper_keeps_the_permalink_of_its_article(
 
     assert post is not None
     assert post.external_id == "222"
+
+
+STORY = '<div data-ad-rendering-role="story_message">Nội dung giả.</div>'
+COMMENT = (
+    '<div role="article" data-commentid="21"><div dir="auto">Bình luận giả.</div>'
+    '<a href="https://www.facebook.com/groups/123/posts/222/?comment_id=21">1 giờ</a></div>'
+)
+
+
+@pytest.mark.parametrize(
+    "html",
+    [
+        f'<div role="article">{STORY}{COMMENT}</div>',
+        f'<div role="article"><a href="#">1 giờ</a>{STORY}{COMMENT}</div>',
+        f'<div aria-posinset="1"><div role="article">{STORY}{COMMENT}</div></div>',
+    ],
+)
+async def test_post_without_own_link_is_identified_by_a_comment_permalink(
+    context: BrowserContext, html: str
+) -> None:
+    page = await context.new_page()
+    await page.set_content(html)
+
+    post = await parse_post(page.locator("body > *"))
+
+    assert post is not None
+    assert post.external_id == "222"
+
+
+async def test_link_in_a_comment_text_does_not_identify_the_post(
+    context: BrowserContext,
+) -> None:
+    link = '<a href="https://www.facebook.com/groups/123/posts/999/?comment_id=5">bài kia</a>'
+    html = f'<div role="article">{STORY}{COMMENT.replace("Bình luận giả.", link)}</div>'
+    page = await context.new_page()
+    await page.set_content(html.replace("posts/222/?comment_id=21", "?x=1"))
+
+    assert await parse_post(page.locator("body > *")) is None
