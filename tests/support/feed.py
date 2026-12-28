@@ -64,3 +64,37 @@ def on_first_scroll(body: str, *, delay_ms: int = 0) -> str:
 def js(html: str) -> str:
     """Quote markup for use inside a script."""
     return json.dumps(html)
+
+
+def tall_posts(count: int) -> list[str]:
+    """Return posts with texts of their own, each most of a screen high."""
+    return [
+        post(i)
+        .replace("padding: 10px", "min-height: 500px")
+        .replace("Nội dung giả.", f"Nội dung giả {i}.")
+        for i in range(1, count + 1)
+    ]
+
+
+def tall_ad(text: str = "quảng cáo") -> str:
+    """Return an article without a post link; reading it means hovering its time link."""
+    return (
+        '<div role="article" style="min-height: 500px"><a href="/x?__cft__=1">Tài trợ</a>'
+        f'<div data-ad-preview="message">{text}</div></div>'
+    )
+
+
+# Empties the articles far from the screen, as Facebook does, and fills them again near it.
+# An article with `data-dead` is never filled again.
+VIRTUALIZED = """
+    const draw = () => { for (const item of feed.children) {
+        const box = item.getBoundingClientRect();
+        const near = box.bottom > -300 && box.top < innerHeight + 300;
+        if (near && item.kept && !item.dataset.dead) {
+            item.innerHTML = item.kept; item.kept = null; item.style.height = '';
+        } else if (!near && !item.kept) {
+            item.style.height = box.height + 'px'; item.kept = item.innerHTML; item.innerHTML = '';
+        }
+    } };
+    window.addEventListener('scroll', () => requestAnimationFrame(draw));
+"""

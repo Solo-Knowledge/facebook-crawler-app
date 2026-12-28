@@ -240,3 +240,44 @@ async def test_time_label_that_may_be_its_own_is_kept(context: BrowserContext, h
 
     assert post is not None
     assert post.published_at_raw == "10 tháng 5, 2026"
+
+
+OBJECT_LINKS = [
+    "/trang.gia/videos/99/",
+    "/reel/99/",
+    "/watch/?v=99",
+    "/photo/?fbid=99",
+    "/trang.gia/photos/a.1/99/",
+    "/photo.php?fbid=99",
+]
+
+
+@pytest.mark.parametrize("href", OBJECT_LINKS)
+async def test_time_of_a_shared_object_is_not_the_time_of_the_post(
+    context: BrowserContext, href: str
+) -> None:
+    shared = f'<a href="{href}">10 tháng 5, 2026</a>'
+    page = await context.new_page()
+    await page.set_content(
+        f'<div role="article"><a href="/groups/123/posts/222/">Xem</a>{STORY}{shared}</div>'
+        # Its own link is known only from a comment: the shared item stays under the text.
+        f'<div role="article">{STORY}{shared}{COMMENT}</div>'
+    )
+
+    for index in range(2):
+        post = await parse_post(page.locator("body > *").nth(index))
+        assert post is not None
+        assert (post.external_id, post.published_at) == ("222", None)
+
+
+@pytest.mark.parametrize("href", OBJECT_LINKS)
+async def test_own_time_link_may_lead_to_an_object(context: BrowserContext, href: str) -> None:
+    page = await context.new_page()
+    await page.set_content(
+        f'<div role="article"><a href="{href}">10 tháng 5, 2026</a>{STORY}{COMMENT}</div>'
+    )
+
+    post = await parse_post(page.locator("body > *"))
+
+    assert post is not None
+    assert post.published_at_raw == "10 tháng 5, 2026"

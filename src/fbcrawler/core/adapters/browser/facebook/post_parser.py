@@ -87,6 +87,15 @@ def _names_other_post(href: str, post_id: str) -> bool:
     return bool(named) and not parsed.path.startswith("/groups/")
 
 
+def _leads_to_object(href: str) -> bool:
+    """Whether the link leads to a video or photo, of this post or of one that it shares."""
+    try:
+        path = urlparse(urljoin("https://www.facebook.com", href)).path
+    except ValueError:
+        return False
+    return bool(re.search(r"/(?:videos?|reels?|watch|photos?|photo\.php|video\.php)(?:/|$)", path))
+
+
 async def parse_post(article: Locator, truncated: list[str] | None = None) -> PostDraft | None:
     """Parse a Facebook post article element into a PostDraft.
 
@@ -147,7 +156,7 @@ async def parse_post(article: Locator, truncated: list[str] | None = None) -> Po
         "    content: content?.textContent?.trim() || '',"
         "    postHref: postLink?.getAttribute('href') || '',"
         "    commentHref: root.querySelector('[data-ad-rendering-role=\"story_message\"]') ? fromComments() : '',"
-        "    links: links.map(el => ({href: el.getAttribute('href') || '', label: el.getAttribute('aria-label') || el.textContent?.trim() || ''}))"
+        "    links: links.map(el => ({aboveText: !!content && !!(el.compareDocumentPosition(content) & 4), href: el.getAttribute('href') || '', label: el.getAttribute('aria-label') || el.textContent?.trim() || ''}))"
         "  };"
         "}",
         COMMENT_SELECTOR,
@@ -183,8 +192,12 @@ async def parse_post(article: Locator, truncated: list[str] | None = None) -> Po
     published_at = None
     time_confidence = "UNKNOWN"
 
+    has_own_link = bool(post_href) and "comment_id=" not in post_href
     for link in links:
         href = link.get("href", "")
+        # Such a link is the time of the post only if nothing else is, and then above its text.
+        if _leads_to_object(href) and (has_own_link or not link.get("aboveText")):
+            continue
         if re.search(r"comment_id=|/user/|profile\.php", href) or _names_other_post(href, post_id):
             continue
         label = link.get("label", "")

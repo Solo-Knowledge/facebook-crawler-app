@@ -35,31 +35,37 @@ _FEED_LOADING_JS = """([articles, story]) => {
                 || feed.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING)
             && !inPost(element) && visible(element));
 }"""
-# Each item is the ids it can be known by and the start of its text, which stays the same
-# when the text is unfolded. Facebook may add the id of a post only when it is hovered.
-_POSTS_JS = """([articles, story]) => Array.from(document.querySelectorAll(articles))
-    .filter(article => !article.parentElement?.closest(articles))
-    .map(article => [
-        Array.from(article.querySelectorAll('a[href]'))
-            .map(a => /(?:(?:posts|permalink)\\/|story_fbid=)(\\d+)/.exec(a.getAttribute('href')))
-            .filter(Boolean)
-            .map(match => match[1]),
-        (article.querySelector(story)?.textContent || '').trim().slice(0, 40),
-    ])"""
+# Lists the ids on screen and marks the articles there, because one that is empty now can
+# later show a post that had arrived before. A placeholder with a loader is still to come.
+_POSTS_JS = """([articles, held]) => {
+    const loader = '[role="progressbar"], [aria-busy="true"]';
+    const found = Array.from(document.querySelectorAll(articles));
+    for (const article of found) {
+        if (article.querySelector('a[href]')
+            || !(article.matches(loader) || article.querySelector(loader))) {
+            article.setAttribute(held, '');
+        }
+    }
+    return found.flatMap(article => Array.from(article.querySelectorAll('a[href]')))
+        .map(a => /(?:(?:posts|permalink)\\/|story_fbid=)(\\d+)/.exec(a.getAttribute('href')))
+        .filter(Boolean)
+        .map(match => match[1]);
+}"""
 _COMMENTS_JS = """([comments, scope]) => {
     const root = document.querySelector(`[${scope}]`) || document;
-    return Array.from(root.querySelectorAll(comments)).map(comment => {
+    return Array.from(root.querySelectorAll(comments)).flatMap(comment => {
         const id = comment.getAttribute('data-commentid');
-        if (id) return [[id], ''];
+        if (id) return [id];
         const link = Array.from(comment.querySelectorAll('a[href*="comment_id="]'))
             .find(a => a.closest(comments) === comment);
         const found = link && (/[?&]reply_comment_id=(\\w+)/.exec(link.getAttribute('href'))
             || /[?&]comment_id=(\\w+)/.exec(link.getAttribute('href')));
-        return [found ? [found[1]] : [], ''];
+        return found ? [found[1]] : [];
     });
 }"""
 
-type _Items = list[tuple[list[str], str]]
+# On the articles that were on the page when a load failed.
+HELD_ATTRIBUTE = "data-fbc-held"
 
 
 async def is_feed_loading(page: Page) -> bool:
@@ -83,18 +89,6 @@ def _loads_content(request: Request) -> bool:
     return f".{host}".endswith(".facebook.com") and "graphql" in url.path
 
 
-def _has_new(before: _Items, now: _Items) -> bool:
-    """Whether some item of `now` was not there before."""
-    ids = {item_id for item_ids, _ in before for item_id in item_ids}
-    texts = {text for _, text in before}
-    unnamed = {text for item_ids, text in before if not item_ids and text}
-    return any(
-        ids.isdisjoint(item_ids) and text not in unnamed if item_ids else text not in texts
-        for item_ids, text in now
-        if item_ids or text
-    )
-
-
 class LoadWatch:
     """Remembers that content failed to load, until new content has arrived after all.
 
@@ -105,27 +99,23 @@ class LoadWatch:
         self._page = page
         self._script = script
         self._arguments = list(arguments)
-        # What the page held at the last failure; None if nothing has failed.
-        self._at_failure: asyncio.Task[_Items | None] | None = None
+        # The ids on the page at the last failure; None if nothing has failed.
+        self._at_failure: asyncio.Task[set[str] | None] | None = None
         page.on("requestfailed", self._on_failure)
         page.on("response", self._on_response)
-
-    @classmethod
-    def for_posts(cls, page: Page) -> LoadWatch:
-        return cls(page, _POSTS_JS, (ARTICLES, _STORY))
-
-    @classmethod
-    def for_comments(cls, page: Page) -> LoadWatch:
-        return cls(page, _COMMENTS_JS, (COMMENT_SELECTOR, SCOPE_ATTRIBUTE))
 
     async def failed(self) -> bool:
         """Whether a load failed and nothing new has arrived since."""
         failure = self._at_failure
         if failure is None:
             return False
-        before, now = await failure, await self._items()
+        before, arrived = await failure, await self._arrived()
         # Without both looks there is no proof that anything arrived.
-        return before is None or now is None or not _has_new(before, now)
+        return before is None or arrived is None or arrived <= before
+
+    async def _arrived(self) -> set[str] | None:
+        """Return the ids that count as arrived unless they were there at the failure."""
+        return await self._ids()
 
     def _on_failure(self, request: Request) -> None:
         if request.failure != "net::ERR_ABORTED" and _loads_content(request):
@@ -136,11 +126,35 @@ class LoadWatch:
             self._remember()
 
     def _remember(self) -> None:
-        self._at_failure = asyncio.ensure_future(self._items())
+        self._at_failure = asyncio.ensure_future(self._ids())
 
-    async def _items(self) -> _Items | None:
+    async def _ids(self) -> set[str] | None:
         try:
-            items: _Items = await self._page.evaluate(self._script, self._arguments)
+            ids: list[str] = await self._page.evaluate(self._script, self._arguments)
         except PlaywrightError:
             return None
-        return items
+        return set(ids)
+
+
+class CommentLoadWatch(LoadWatch):
+    def __init__(self, page: Page) -> None:
+        super().__init__(page, _COMMENTS_JS, (COMMENT_SELECTOR, SCOPE_ATTRIBUTE))
+
+
+class PostLoadWatch(LoadWatch):
+    """Is told of new posts: a virtualized feed also shows old ones again."""
+
+    def __init__(self, page: Page) -> None:
+        super().__init__(page, _POSTS_JS, (ARTICLES, HELD_ATTRIBUTE))
+        self._new_posts: set[str] = set()
+
+    def note_new(self, post_id: str) -> None:
+        """Record a post read for the first time, in an article without `HELD_ATTRIBUTE`."""
+        self._new_posts.add(post_id)
+
+    def _remember(self) -> None:
+        self._new_posts.clear()
+        super()._remember()
+
+    async def _arrived(self) -> set[str] | None:
+        return self._new_posts

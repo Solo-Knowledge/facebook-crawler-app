@@ -26,7 +26,7 @@ from fbcrawler.core.adapters.browser.facebook.comment_target import (
     find_target,
     wait_for_post,
 )
-from fbcrawler.core.adapters.browser.facebook.loading import LoadWatch
+from fbcrawler.core.adapters.browser.facebook.loading import CommentLoadWatch, LoadWatch
 from fbcrawler.core.adapters.browser.facebook.page_helpers import dismiss_dialogs
 from fbcrawler.core.adapters.browser.facebook.post_parser import extract_post_id_from_url
 from fbcrawler.core.adapters.browser.page_state import detect_page_state
@@ -231,7 +231,7 @@ async def refresh_comments(
     except PlaywrightError as exc:
         return _navigation_failed(exc)
     try:
-        loads = LoadWatch.for_comments(page)
+        loads = CommentLoadWatch(page)
         try:
             await page.goto(permalink, wait_until="domcontentloaded")
         except PlaywrightError as exc:

@@ -301,6 +301,15 @@ def _is_weak(run: ProbeRun) -> bool:
     return any(not group.posts_with_content or not group.comments_seen for group in run.groups)
 
 
+def _is_unsorted(group: GroupResult) -> bool:
+    """Whether the feed was read in an order that could not be verified.
+
+    A feed that failed on the way, as after a logout, may never have got to sorting.
+    """
+    got_there = group.feed_outcome != "FAILED" or group.feed_stop_reason == "ZERO_POSTS_EXTRACTED"
+    return group.feed_mode_verified is False and got_there
+
+
 def _table(
     runs: list[ProbeRun], boots: list[int | None], first_boot: int | None, *, every_run: bool
 ) -> list[str]:
@@ -309,7 +318,7 @@ def _table(
     background = [run for run in runs if run.windows_session_id == 0]
     good_background = sum(is_good(run) for run in background)
     share = f" ({good_background / len(background):.1%})" if background else ""
-    unsorted = sum(any(group.feed_mode_verified is False for group in run.groups) for run in runs)
+    unsorted = sum(any(_is_unsorted(group) for group in run.groups) for run in runs)
     after_reboot = any(
         boot is not None
         and first_boot is not None

@@ -256,7 +256,7 @@ def test_summary_shows_what_could_not_be_read(tmp_path: Path) -> None:
 
 
 def test_summary_counts_runs_with_an_unverified_sort(tmp_path: Path) -> None:
-    unverified = replace(GROUP, feed_mode_verified=False)
+    unverified = replace(GROUP, feed_outcome="UNVERIFIED", feed_mode_verified=False)
     runs = [
         RUN,
         replace(RUN, groups=(replace(GROUP, feed_mode_verified=True),)),
@@ -452,3 +452,22 @@ def test_giving_up_does_not_wait_forever_for_a_stuck_log(
     finally:
         release.set()
         writer.join()
+
+
+@pytest.mark.parametrize(
+    ("outcome", "reason", "counted"),
+    [
+        ("UNVERIFIED", "EXHAUSTED", 1),
+        ("FAILED", "ZERO_POSTS_EXTRACTED", 1),
+        ("FAILED", "LOGIN_REQUIRED", 0),
+        ("FAILED", "CHALLENGED", 0),
+        ("FAILED", "NAVIGATION_FAILED", 0),
+        ("FAILED", "PAGE_STATE_UNREADABLE", 0),
+    ],
+)
+def test_feeds_that_never_got_to_sorting_are_not_unsorted(
+    tmp_path: Path, outcome: str, reason: str, counted: int
+) -> None:
+    group = replace(GROUP, feed_outcome=outcome, feed_stop_reason=reason, feed_mode_verified=False)
+    text = summarize(write(tmp_path, replace(RUN, groups=(group,))))
+    assert f"không xác nhận được thứ tự sắp xếp bài: {counted}" in text
