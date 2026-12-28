@@ -18,7 +18,7 @@ Chương trình và dữ liệu phải nằm trên ổ đĩa cố định của 
 
 Tài liệu này đặt chương trình ở `C:\fbprobe` và không dùng tùy chọn `--data`, nên dữ liệu nằm ở `%LOCALAPPDATA%\FacebookCrawlerProbe` của tài khoản crawl. Nếu bạn dùng `--data`, phải dùng **đúng một thư mục** cho `login`, `run`, `install-task` và `summary`, và thư mục đó phải là **thư mục riêng của tài khoản crawl**: tài khoản khác trên server không được đọc (ví dụ nằm trong `C:\Users\<tài khoản crawl>`, không đặt ngay dưới `C:\`). `login`, `run` và `install-task` cũng phải chạy bằng **cùng một tài khoản Windows**: phiên đăng nhập Facebook lưu cho tài khoản này thì tài khoản khác không đọc được.
 
-> **Không gửi thư mục dữ liệu cho bất kỳ ai** (kể cả nén lại để "nhờ xem lỗi"). Trong đó có phiên đăng nhập Facebook: ai có nó có thể dùng tài khoản. Thứ duy nhất cần gửi về là **chữ** mà lệnh `summary` in ra.
+> **Không gửi thư mục dữ liệu cho bất kỳ ai** (kể cả nén lại để "nhờ xem lỗi"). Trong đó có phiên đăng nhập Facebook: ai có nó có thể dùng tài khoản. Chỉ gửi về hai thứ: **chữ** mà lệnh `summary` in ra và **ba thời điểm** bạn ghi lại ở bước 5, 6 và 7.
 
 ## Bước 1. Giải nén và kiểm tra
 
@@ -78,7 +78,9 @@ Nhóm TEN-NHOM: feed PARTIAL (POST_BUDGET), 10 bài, 23 bình luận (đọc bà
 Lượt tốt. Đã ghi vào C:\Users\<tài khoản>\AppData\Local\FacebookCrawlerProbe\probe-runs.jsonl
 ```
 
-`PARTIAL (POST_BUDGET)` là bình thường: bản thử dừng khi đủ số bài. Kiểm tra bằng mắt: mỗi lượt đọc tối đa 10 bài của mỗi nhóm và bình luận của 2 bài. Số bài có hợp lý so với nhóm đó không? Có bình luận không? Nếu thấy `Lượt không tốt`, xem bảng trạng thái ở cuối tài liệu, đổi nhóm khác hoặc báo lại trước khi làm tiếp.
+`PARTIAL (POST_BUDGET)` là bình thường: bản thử dừng khi đủ số bài. Kiểm tra bằng mắt: mỗi lượt đọc tối đa 10 bài của mỗi nhóm và bình luận của 2 bài. Mở nhóm bằng trình duyệt, xếp theo **Bài viết mới**, rồi **so số bài với những gì trang hiển thị**: nhóm có nhiều hơn 10 bài thì phải đọc được 10, nhóm ít bài hơn thì phải đọc được gần đủ. Nên thử ở một nhóm có bài **Đáng chú ý** (bài được ghim lên đầu). Có bình luận không? Nếu thấy `Lượt không tốt`, xem bảng trạng thái ở cuối tài liệu, đổi nhóm khác hoặc báo lại trước khi làm tiếp.
+
+Chạy thêm `C:\fbprobe\fbcrawler-probe.exe summary` để xem lượt vừa chạy có bài hoặc bình luận nào không đọc được hay bị cắt chữ không (giải thích ở bước 7).
 
 Muốn thử nhiều nhóm thì lặp `--group`, tối đa 3 lần.
 
@@ -187,6 +189,7 @@ Chỉ tính các lượt từ 2026-12-28 14:30 đến trước 2026-12-29 20:15 
 Tổng số lượt: 14
 Lượt tốt: 14
 Lượt tốt nhưng bằng chứng yếu (nhóm 0 bài có nội dung hoặc 0 bình luận): 0
+Lượt có nhóm không xác nhận được thứ tự sắp xếp bài: 0
 Lượt không có màn hình: 14, trong đó tốt: 14 (100.0%)
 Số lần khởi động máy: 2
 Có lượt tốt không màn hình sau khi khởi động lại: có
@@ -194,6 +197,11 @@ Trạng thái phiên ở lượt cuối: READY
 14 lượt trong khoảng (giờ của máy này):
   ...
 ```
+
+Hai chỗ nói về chất lượng của việc đọc, có số lớn thì vẫn cứ gửi về:
+
+- `Lượt có nhóm không xác nhận được thứ tự sắp xếp bài`: số lượt mà chương trình không chắc nhóm đã được xếp theo bài mới.
+- Ở cuối dòng của mỗi lượt có thể có thêm `bài không đọc được` (thường là quảng cáo), `bài bị cắt chữ` (không mở được "Xem thêm"), `bình luận không đọc được`, `bình luận bị cắt chữ`. Không thấy chữ nào trong số này nghĩa là số đó bằng 0.
 
 Rồi in thêm bảng tổng hợp toàn bộ:
 

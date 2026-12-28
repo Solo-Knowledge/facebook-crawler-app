@@ -195,6 +195,11 @@ def empty_run(session_status: str, error: str | None = None) -> ProbeRun:
     )
 
 
+def _count(observation: Observation, name: str) -> int:
+    value = observation.evidence.get(name)
+    return value if isinstance(value, int) else 0
+
+
 @dataclass
 class _Tally:
     """Counters of one group, kept even when reading it fails half way."""
@@ -208,6 +213,25 @@ class _Tally:
     comment_stop_reasons: list[str] = field(default_factory=list)
     feed_finished: bool = False
     comments_seen: int = 0
+    unreadable_posts: int = 0
+    has_pinned_posts: bool = False
+    feed_mode_verified: bool | None = None
+    unreadable_comments: int = 0
+    foreign_comments: int = 0
+    truncated_posts: int = 0
+    truncated_comments: int = 0
+
+    def add_feed_evidence(self, observation: Observation) -> None:
+        self.unreadable_posts = _count(observation, "unreadable_posts")
+        self.truncated_posts = _count(observation, "truncated_posts")
+        self.has_pinned_posts = observation.evidence.get("has_pinned_posts") is True
+        verified = observation.evidence.get("feed_mode_verified")
+        self.feed_mode_verified = verified if isinstance(verified, bool) else None
+
+    def add_comment_evidence(self, observation: Observation) -> None:
+        self.unreadable_comments += _count(observation, "unreadable_comments")
+        self.foreign_comments += _count(observation, "foreign_comments")
+        self.truncated_comments += _count(observation, "truncated_comments")
 
 
 async def _read_group(
@@ -240,6 +264,7 @@ async def _read_group(
     )
     tally.feed_outcome = outcome.observation.content_outcome
     tally.feed_stop_reason = outcome.stop_reason
+    tally.add_feed_evidence(outcome.observation)
     tally.feed_finished = True
     if outcome.stop_reason in _SESSION_LOST:
         return outcome.stop_reason
@@ -261,6 +286,7 @@ async def _read_group(
             continue
         tally.comment_outcomes.append(outcome.observation.comments_outcome or "FAILED")
         tally.comment_stop_reasons.append(outcome.stop_reason)
+        tally.add_comment_evidence(outcome.observation)
         if outcome.stop_reason in _SESSION_LOST:
             return outcome.stop_reason
     return None
@@ -296,6 +322,13 @@ async def _probe_group(
         comments_seen=tally.comments_seen,
         seconds=round(time.monotonic() - started, 3),
         comment_stop_reasons=tuple(tally.comment_stop_reasons),
+        unreadable_posts=tally.unreadable_posts,
+        has_pinned_posts=tally.has_pinned_posts,
+        feed_mode_verified=tally.feed_mode_verified,
+        unreadable_comments=tally.unreadable_comments,
+        foreign_comments=tally.foreign_comments,
+        truncated_posts=tally.truncated_posts,
+        truncated_comments=tally.truncated_comments,
     )
     return result, lost
 

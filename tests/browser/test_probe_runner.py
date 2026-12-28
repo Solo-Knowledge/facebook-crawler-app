@@ -127,6 +127,38 @@ async def test_no_comment_reads_means_the_run_is_not_good(site: Site, paths: Pat
     assert not is_good(run)
 
 
+async def test_group_result_carries_the_evidence(site: Site, paths: Paths) -> None:
+    first, *others = (feed.post(post_id) for post_id in (1, 2, 3))
+    unreadable = '<div role="article"><div data-ad-preview="message">quảng cáo</div></div>'
+    dead = '<div role="button">Xem thêm</div>'
+    site.pages[FIRST] = feed.feed_page(
+        [
+            first.replace("Bài viết", "Bài viết đã ghim"),
+            others[0].replace("Nội dung giả.", f"Nội dung{dead}"),
+            others[1],
+            unreadable,
+        ]
+    )
+    broken = '<div role="article" data-commentid="77"></div>'
+    foreign = comments.comment(555, 78)
+    own = comments.comment(1, 901).replace("Bình luận giả 901.", f"Phần đầu{dead}")
+    inner = comments.comment_filter() + own + broken + foreign
+    site.pages[comments.permalink(1)] = comments.page([comments.article(1, inner)])
+
+    (group,) = (await run_probe(paths, ProbeConfig((FIRST,)), limits=FAST)).groups
+
+    assert (group.unreadable_posts, group.truncated_posts) == (1, 1)
+    assert (group.has_pinned_posts, group.feed_mode_verified) == (True, True)
+    assert (group.unreadable_comments, group.foreign_comments) == (1, 1)
+    assert group.truncated_comments == 1
+
+
+async def test_unverified_sort_is_recorded(site: Site, paths: Paths) -> None:
+    site.pages[FIRST] = feed.feed_page([feed.post(1)], header="")
+    (group,) = (await run_probe(paths, ProbeConfig((FIRST,)), limits=FAST)).groups
+    assert group.feed_mode_verified is False
+
+
 async def test_report_has_no_content_or_cookie(site: Site, paths: Paths) -> None:
     for url, html in site.pages.items():
         site.pages[url] = html.replace("giả", "NOIDUNG").replace("Người", "TENNGUOI")

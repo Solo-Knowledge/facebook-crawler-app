@@ -204,6 +204,68 @@ def test_a_line_without_comment_stop_reasons_still_parses(tmp_path: Path) -> Non
     assert "Lượt tốt: 1" in summarize(path)
 
 
+def test_a_line_without_the_evidence_fields_still_parses(tmp_path: Path) -> None:
+    data = asdict(RUN)
+    evidence = (
+        "unreadable_posts",
+        "has_pinned_posts",
+        "feed_mode_verified",
+        "unreadable_comments",
+        "foreign_comments",
+        "truncated_posts",
+        "truncated_comments",
+    )
+    for name in evidence:
+        del data["groups"][0][name]
+    path = tmp_path / "probe-runs.jsonl"
+    path.write_text(json.dumps(data) + "\n", encoding="utf-8")
+    text = summarize(path)
+    assert "Lượt tốt: 1" in text
+    assert "Lượt có nhóm không xác nhận được thứ tự sắp xếp bài: 0" in text
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [("unreadable_posts", "nội dung"), ("feed_mode_verified", "x"), ("has_pinned_posts", None)],
+)
+def test_evidence_of_another_type_is_a_damaged_line(
+    tmp_path: Path, name: str, value: object
+) -> None:
+    data = asdict(RUN)
+    data["groups"][0][name] = value
+    path = tmp_path / "probe-runs.jsonl"
+    path.write_text(json.dumps(data) + "\n", encoding="utf-8")
+    assert "Bỏ qua 1 dòng hỏng" in summarize(path)
+
+
+def test_summary_shows_what_could_not_be_read(tmp_path: Path) -> None:
+    lossy = replace(
+        GROUP,
+        unreadable_posts=4,
+        truncated_posts=3,
+        unreadable_comments=6,
+        truncated_comments=5,
+    )
+    text = summarize(write(tmp_path, RUN, replace(RUN, groups=(lossy,))))
+    plain, full = text.splitlines()[-2:]
+    assert plain.endswith("2 bình luận")
+    assert full.endswith(
+        "2 bình luận, 4 bài không đọc được, 3 bài bị cắt chữ, "
+        "6 bình luận không đọc được, 5 bình luận bị cắt chữ"
+    )
+
+
+def test_summary_counts_runs_with_an_unverified_sort(tmp_path: Path) -> None:
+    unverified = replace(GROUP, feed_mode_verified=False)
+    runs = [
+        RUN,
+        replace(RUN, groups=(replace(GROUP, feed_mode_verified=True),)),
+        replace(RUN, groups=(unverified, unverified)),
+    ]
+    text = summarize(write(tmp_path, *runs))
+    assert "Lượt có nhóm không xác nhận được thứ tự sắp xếp bài: 1" in text
+
+
 def test_a_log_that_cannot_be_opened_goes_to_a_second_file(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

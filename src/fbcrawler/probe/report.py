@@ -49,6 +49,13 @@ class GroupResult:
     comments_seen: int
     seconds: float
     comment_stop_reasons: tuple[str, ...] = ()  # fixed codes, one per comment read
+    unreadable_posts: int = 0
+    has_pinned_posts: bool = False
+    feed_mode_verified: bool | None = None  # None if the feed gave no result
+    unreadable_comments: int = 0
+    foreign_comments: int = 0
+    truncated_posts: int = 0  # some of the text could not be unfolded
+    truncated_comments: int = 0
 
 
 @dataclass(frozen=True)
@@ -197,10 +204,18 @@ def _parse_group(data: dict[str, object]) -> GroupResult:
         group.posts_with_content,
         group.posts_with_time,
         group.comments_seen,
+        group.unreadable_posts,
+        group.unreadable_comments,
+        group.foreign_comments,
+        group.truncated_posts,
+        group.truncated_comments,
+        group.has_pinned_posts,
     )
     texts = (*group.comment_outcomes, *group.comment_stop_reasons)
     if not all(isinstance(value, int) for value in counters):
         raise TypeError("counters")
+    if not isinstance(group.feed_mode_verified, bool | None):
+        raise TypeError("feed_mode_verified")
     if not all(isinstance(value, str) for value in texts):
         raise TypeError("outcomes")
     return group
@@ -255,6 +270,17 @@ def _local(moment: datetime) -> str:
     return moment.astimezone().isoformat(sep=" ", timespec="seconds")
 
 
+def _losses(group: GroupResult) -> str:
+    """Say what the group showed but could not be read, if anything."""
+    losses = (
+        (group.unreadable_posts, "bài không đọc được"),
+        (group.truncated_posts, "bài bị cắt chữ"),
+        (group.unreadable_comments, "bình luận không đọc được"),
+        (group.truncated_comments, "bình luận bị cắt chữ"),
+    )
+    return "".join(f", {count} {what}" for count, what in losses if count > 0)
+
+
 def _line(run: ProbeRun) -> str:
     if run.windows_session_id is None:
         desktop = "không rõ phiên"
@@ -262,7 +288,7 @@ def _line(run: ProbeRun) -> str:
         desktop = "không màn hình" if run.windows_session_id == 0 else "có màn hình"
     groups = "; ".join(
         f"{group.group}: {group.posts_seen} bài ({group.posts_with_content} có nội dung, "
-        f"{group.posts_with_time} có thời gian), {group.comments_seen} bình luận"
+        f"{group.posts_with_time} có thời gian), {group.comments_seen} bình luận{_losses(group)}"
         for group in run.groups
     )
     verdict = "tốt" if is_good(run) else "không tốt"
@@ -283,6 +309,7 @@ def _table(
     background = [run for run in runs if run.windows_session_id == 0]
     good_background = sum(is_good(run) for run in background)
     share = f" ({good_background / len(background):.1%})" if background else ""
+    unsorted = sum(any(group.feed_mode_verified is False for group in run.groups) for run in runs)
     after_reboot = any(
         boot is not None
         and first_boot is not None
@@ -298,6 +325,7 @@ def _table(
             "Lượt tốt nhưng bằng chứng yếu (nhóm 0 bài có nội dung hoặc 0 bình luận): "
             f"{sum(is_good(run) and _is_weak(run) for run in runs)}"
         ),
+        f"Lượt có nhóm không xác nhận được thứ tự sắp xếp bài: {unsorted}",
         f"Lượt không có màn hình: {len(background)}, trong đó tốt: {good_background}{share}",
         f"Số lần khởi động máy: {len({boot for boot in boots if boot is not None})}",
         "Có lượt tốt không màn hình sau khi khởi động lại: " + ("có" if after_reboot else "chưa"),
