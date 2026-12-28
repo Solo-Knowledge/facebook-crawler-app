@@ -183,15 +183,41 @@ async def test_backfill_keeps_undated_post_with_unknown_confidence(
     assert done.result == ("COMPLETE", "EXHAUSTED")
 
 
-async def test_discover_stops_at_first_older_post(context: BrowserContext) -> None:
-    done = await scan(context, feed_page([post(1), post(2, OLDER), post(3)]), config("discover"))
+@pytest.mark.parametrize("mode", ["discover", "new"])
+async def test_new_posts_modes_stop_after_five_consecutive_older_posts(
+    context: BrowserContext, mode: str
+) -> None:
+    posts = [post(1), *(post(i, OLDER) for i in range(2, 7)), post(7)]
+
+    done = await scan(context, feed_page(posts), config(mode))
 
     assert done.ids == [1]
     assert done.result == ("COMPLETE", "TIME_LOWER_BOUND")
 
 
+@pytest.mark.parametrize("mode", ["discover", "new"])
+async def test_one_featured_old_post_does_not_end_the_scan(
+    context: BrowserContext, mode: str
+) -> None:
+    done = await scan(context, feed_page([post(1, OLDER), post(2), post(3)]), config(mode))
+
+    assert done.ids == [2, 3]
+    assert done.result == ("COMPLETE", "EXHAUSTED")
+
+
+async def test_new_post_sharing_an_older_one_is_not_older(context: BrowserContext) -> None:
+    shared = f'<a href="{GROUP_URL}posts/99/">{OLDER}</a></div>'
+    sharing = [post(i, UNDATED).removesuffix("</div>") + shared for i in range(1, 7)]
+
+    done = await scan(context, feed_page([*sharing, post(7)]), config("discover"))
+
+    assert done.ids == [1, 2, 3, 4, 5, 6, 7]
+    assert done.posts[0].published_at is None
+
+
 async def test_discover_with_pinned_post_can_be_complete(context: BrowserContext) -> None:
-    posts = [post(1, OLDER, pinned=True), post(2), post(3, UNDATED), post(4, OLDER)]
+    posts = [post(1, OLDER, pinned=True), post(2), post(3, UNDATED)]
+    posts += [post(i, OLDER) for i in range(4, 9)]
 
     done = await scan(context, feed_page(posts), config("discover"))
 
@@ -583,7 +609,7 @@ async def scan_removing_first_node(
 
 
 async def test_discover_reads_skipped_posts_before_stopping(context: BrowserContext) -> None:
-    posts = [post(1), post(2), post(3), post(4, OLDER), post(5)]
+    posts = [post(1), post(2), post(3), *(post(i, OLDER) for i in range(4, 10)), post(10)]
 
     delivered, outcome = await scan_removing_first_node(context, posts, config("discover"))
 
@@ -604,7 +630,7 @@ async def test_backfill_reads_skipped_posts_before_stopping(context: BrowserCont
 async def test_post_budget_also_bounds_the_reread_before_stopping(
     context: BrowserContext,
 ) -> None:
-    posts = [post(1), post(2), post(3), post(4, OLDER)]
+    posts = [post(1), post(2), post(3), *(post(i, OLDER) for i in range(4, 9))]
 
     delivered, outcome = await scan_removing_first_node(
         context, posts, config("discover", max_posts=2)

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 from collections.abc import Awaitable, Callable
+from typing import NamedTuple
 
 from playwright.async_api import BrowserContext, Locator, Page
 from playwright.async_api import Error as PlaywrightError
@@ -15,6 +16,7 @@ from fbcrawler.core.adapters.browser.facebook.feed_sort import (
     RECENT_ACTIVITY,
     select_sort,
 )
+from fbcrawler.core.adapters.browser.facebook.loading import LoadWatch, is_feed_loading
 from fbcrawler.core.adapters.browser.facebook.page_helpers import (
     ARTICLES,
     Snapshot,
@@ -31,8 +33,11 @@ from fbcrawler.core.domain.time_range import classify_time
 
 # Only the new-posts order says anything about time: under it, an old post proves a bound.
 _NEW_POSTS_MODES = ("discover", "new", "backfill")
-# Backfill tolerates a few stragglers before it believes the lower bound was passed.
-_BACKFILL_OLDER_IN_A_ROW = 5
+# A few older posts may be out of order, as a featured one is, before the lower bound is passed.
+_OLDER_IN_A_ROW = 5
+# A feed that shows a loader is given this many times the usual wait.
+_LOADING_WAIT_FACTOR = 4
+_PARTIAL_REASONS = ("POST_BUDGET", "SCROLL_BUDGET", "FEED_LOAD_FAILED", "FEED_STILL_LOADING")
 _ACTION_TIMEOUT_MS = 5000
 _PINNED_JS = """root =>
     /^(Pinned post|Bài viết đã ghim|Bài viết được ghim)$/i
@@ -65,21 +70,30 @@ def _grew(before: Snapshot | None, now: Snapshot | None) -> bool:
     )
 
 
-async def _read_article(page: Page, article: Locator) -> tuple[PostDraft, bool] | None:
-    """Return the post of an article and whether it is pinned, if it is a post."""
+class _Read(NamedTuple):
+    """A post as it was read from the page."""
+
+    post: PostDraft
+    pinned: bool
+    truncated: bool  # some of its text could not be unfolded
+
+
+async def _read_article(page: Page, article: Locator) -> _Read | None:
+    """Return what an article shows, if it is a post."""
+    truncated: list[str] = []
     with contextlib.suppress(PlaywrightError):
         if not await article.is_visible():
             return None
-        post = await parse_post(article)
+        post = await parse_post(article, truncated)
         if not post:
             # Facebook may fill in the permalink only when the time link is hovered.
             time_link = article.locator('a[href*="__cft__"]:not([href*="/user/"])').first
             if await time_link.count():
                 await time_link.hover(timeout=1000)
                 await asyncio.sleep(0.2)
-                post = await parse_post(article)
+                post = await parse_post(article, truncated)
         if post:
-            return post, bool(await article.evaluate(_PINNED_JS))
+            return _Read(post, bool(await article.evaluate(_PINNED_JS)), bool(truncated))
     return None
 
 
@@ -98,12 +112,14 @@ class _FeedScan:
     def __init__(
         self,
         page: Page,
+        loads: LoadWatch,
         config: CrawlConfig,
         on_post: Callable[[PostDraft, Observation], Awaitable[None]],
         check_active: Callable[[], None],
         end_wait_ms: int,
     ) -> None:
         self._page = page
+        self._loads = loads
         self._config = config
         self._on_post = on_post
         self._check_active = check_active
@@ -117,10 +133,13 @@ class _FeedScan:
         self._unreadable: set[str] = set()
         self._older_in_a_row = 0
         self._delivered = 0
+        self._truncated = 0
         self._last_delivered: str | None = None
         self._scrolls = 0
         self._has_pinned = False
         self._has_undated = False
+        # Whether the last wait ended with a loader on screen.
+        self._still_loading = False
 
     async def run(self) -> ScanOutcome:
         if failure := await self._page_failure():
@@ -158,7 +177,12 @@ class _FeedScan:
                 return self._finish(failure, failed=True)
             if arrived is None:
                 return self._finish("PAGE_STATE_UNREADABLE", failed=True)
-            stop_reason = "EXHAUSTED"
+            if await self._loads.failed():
+                stop_reason = "FEED_LOAD_FAILED"
+            elif self._still_loading:
+                stop_reason = "FEED_STILL_LOADING"
+            else:
+                stop_reason = "EXHAUSTED"
             break
 
         if not self._seen:
@@ -177,11 +201,11 @@ class _FeedScan:
         """Evaluate the posts on screen; return a stop reason once one is reached."""
         for index, article in enumerate(await self._articles()):
             read = await self._read(article)
-            if read is None or read[0].external_id in self._seen:
+            if read is None or read.post.external_id in self._seen:
                 continue
-            stop_reason = await self._evaluate(*read)
+            stop_reason = await self._evaluate(read)
             if stop_reason == "TIME_LOWER_BOUND":
-                return await self._read_skipped(read[0].external_id, index) or stop_reason
+                return await self._read_skipped(read.post.external_id, index) or stop_reason
             if stop_reason:
                 return stop_reason
         return None
@@ -200,12 +224,11 @@ class _FeedScan:
                 read = await self._read(article)
                 if read is None:
                     continue
-                post, pinned = read
-                if post.external_id == stopper:
+                if read.post.external_id == stopper:
                     break
-                if post.external_id in self._seen:
+                if read.post.external_id in self._seen:
                     continue
-                if stop_reason := await self._deliver(post, pinned, self._note(post, pinned)):
+                if stop_reason := await self._deliver(read, self._note(read)):
                     return stop_reason
         return None
 
@@ -214,7 +237,7 @@ class _FeedScan:
             return await self._page.locator(ARTICLES).all()
         return []
 
-    async def _read(self, article: Locator) -> tuple[PostDraft, bool] | None:
+    async def _read(self, article: Locator) -> _Read | None:
         """Read one article, keeping track of those that cannot be parsed."""
         self._check_active()
         read = await _read_article(self._page, article)
@@ -222,31 +245,31 @@ class _FeedScan:
             story = await _story_of_unreadable(article)
             if story is not None:
                 self._unreadable.add(story)
-        elif read[0].content:
-            self._readable.add(read[0].content)
+        elif read.post.content:
+            self._readable.add(read.post.content)
         return read
 
-    def _note(self, post: PostDraft, pinned: bool) -> str:
+    def _note(self, read: _Read) -> str:
         """Record an evaluated post and return where it stands against the time bounds."""
+        post = read.post
         self._seen.add(post.external_id)
-        self._has_pinned |= pinned
+        self._has_pinned |= read.pinned
         self._has_undated |= post.published_at is None
         return classify_time(post.published_at, self._config.lower, self._config.upper)
 
-    async def _evaluate(self, post: PostDraft, pinned: bool) -> str | None:
+    async def _evaluate(self, read: _Read) -> str | None:
         """Apply the stop rules to the post and deliver it if it is wanted."""
-        age = self._note(post, pinned)
+        age = self._note(read)
         # A pinned post sits out of order, so it says nothing about where the feed is.
-        if self._new_posts_order and not pinned:
+        if self._new_posts_order and not read.pinned:
             self._older_in_a_row = self._older_in_a_row + 1 if age == "below" else 0
-            if age == "below" and self._config.mode != "backfill":
-                return "TIME_LOWER_BOUND"
-        if self._older_in_a_row >= _BACKFILL_OLDER_IN_A_ROW:
+        if self._older_in_a_row >= _OLDER_IN_A_ROW:
             return "TIME_LOWER_BOUND"
-        return await self._deliver(post, pinned, age)
+        return await self._deliver(read, age)
 
-    async def _deliver(self, post: PostDraft, pinned: bool, age: str) -> str | None:
+    async def _deliver(self, read: _Read, age: str) -> str | None:
         """Hand the post to the caller if it is wanted; report a spent budget."""
+        post, pinned, truncated = read
         older_is_unwanted = self._config.mode == "backfill" or (
             self._new_posts_order and not pinned
         )
@@ -254,13 +277,16 @@ class _FeedScan:
             return None
 
         self._delivered += 1
+        self._truncated += truncated
         self._last_delivered = post.external_id
+        content_outcome = "PARTIAL" if truncated else "COMPLETE"
         observation = Observation(
-            content_outcome="COMPLETE" if self._verified else "UNVERIFIED",
+            content_outcome=content_outcome if self._verified else "UNVERIFIED",
             evidence={
                 "feed_mode_verified": self._verified,
                 "scrolls": self._scrolls,
                 "is_pinned": pinned,
+                "is_truncated": truncated,
                 "time_confidence": post.time_confidence,
             },
         )
@@ -269,7 +295,7 @@ class _FeedScan:
         return "POST_BUDGET" if self._delivered >= self._config.max_posts else None
 
     async def _scroll_for_more(self, baseline: Snapshot | None) -> bool | None:
-        """Scroll to the bottom and wait for more.
+        """Scroll to the bottom and wait for more, longer while a loader is on screen.
 
         False means nothing more arrived; None means that could not be observed.
         """
@@ -280,13 +306,24 @@ class _FeedScan:
             await self._page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
             scrolled = True
 
-        def arrived(now: Snapshot | None) -> bool:
-            nonlocal observed
+        loop = asyncio.get_running_loop()
+        started = quiet_since = loop.time()
+        end_wait = self._end_wait_ms / 1000
+        longest = end_wait * _LOADING_WAIT_FACTOR
+        self._still_loading = False
+        # The feed is given the usual wait again once its loader has gone.
+        async for _ in ticks(self._end_wait_ms * (_LOADING_WAIT_FACTOR + 1), self._check_active):
+            now = await snapshot(self._page)
             observed |= now is not None
-            return _grew(baseline, now)
-
-        if await self._wait_for(arrived):
-            return True
+            if _grew(baseline, now):
+                return True
+            self._still_loading = await is_feed_loading(self._page)
+            if self._still_loading:
+                quiet_since = loop.time()
+                if quiet_since - started >= longest:
+                    break
+            elif loop.time() - quiet_since >= end_wait:
+                break
         return False if scrolled and observed else None
 
     async def _wait_for(self, ready: Callable[[Snapshot | None], bool]) -> bool:
@@ -301,7 +338,7 @@ class _FeedScan:
             content_outcome = "FAILED"
         elif not self._verified:
             content_outcome = "UNVERIFIED"
-        elif stop_reason in ("POST_BUDGET", "SCROLL_BUDGET"):
+        elif stop_reason in _PARTIAL_REASONS:
             content_outcome = "PARTIAL"
         else:
             content_outcome = "COMPLETE"
@@ -315,6 +352,7 @@ class _FeedScan:
                 "has_pinned_posts": self._has_pinned,
                 "has_unknown_timestamps": self._has_undated,
                 "unreadable_posts": len(self._unreadable - self._readable),
+                "truncated_posts": self._truncated,
             },
         )
         return ScanOutcome(
@@ -350,7 +388,7 @@ async def scan_feed(
     """Scan the group feed at `url`, handing each wanted post to `on_post`.
 
     `check_active` raises to cancel the scan. `end_wait_ms` is how long the feed may stay
-    unchanged before it counts as exhausted.
+    unchanged before it counts as exhausted; a feed that shows a loader gets longer.
     """
     check = check_active or (lambda: None)
     check()
@@ -359,13 +397,14 @@ async def scan_feed(
     except PlaywrightError as exc:
         return _navigation_failed(exc)
     try:
+        loads = LoadWatch.for_posts(page)
         try:
             await page.goto(url, wait_until="domcontentloaded")
         except PlaywrightError as exc:
             return _navigation_failed(exc)
         page.set_default_timeout(_ACTION_TIMEOUT_MS)
         check()
-        return await _FeedScan(page, config, on_post, check, end_wait_ms).run()
+        return await _FeedScan(page, loads, config, on_post, check, end_wait_ms).run()
     finally:
         with contextlib.suppress(PlaywrightError):
             await page.close()

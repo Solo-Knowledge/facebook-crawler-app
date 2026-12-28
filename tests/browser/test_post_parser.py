@@ -196,3 +196,47 @@ async def test_link_in_a_comment_text_does_not_identify_the_post(
     await page.set_content(html.replace("posts/222/?comment_id=21", "?x=1"))
 
     assert await parse_post(page.locator("body > *")) is None
+
+
+@pytest.mark.parametrize(
+    "href",
+    [
+        "/groups/123/posts/999/",
+        "/groups/456/permalink/999/?ref=share",
+        "/trang.gia/posts/999",
+        "/trang.gia/posts/pfbid0abc",
+        "/permalink.php?story_fbid=999&id=5",
+    ],
+)
+@pytest.mark.parametrize("own", ["Vừa xong giả", "20 tháng 6, 2026"])
+async def test_time_of_a_shared_post_is_not_the_time_of_the_post(
+    context: BrowserContext, href: str, own: str
+) -> None:
+    page = await context.new_page()
+    await page.set_content(
+        f'<div role="article"><a href="/groups/123/posts/222/">{own}</a>{STORY}'
+        f'<a href="{href}">10 tháng 5, 2026</a></div>'
+    )
+
+    post = await parse_post(page.locator("body > *"))
+
+    assert post is not None
+    assert post.external_id == "222"
+    assert post.published_at_raw == (own if own[0] == "2" else None)
+    assert (post.published_at is None) == (own[0] != "2")
+
+
+@pytest.mark.parametrize(
+    "href", ["#", "/groups/123/posts/222/?ref=x", "/groups/123/posts/pfbid0/"]
+)
+async def test_time_label_that_may_be_its_own_is_kept(context: BrowserContext, href: str) -> None:
+    page = await context.new_page()
+    await page.set_content(
+        f'<div role="article"><a href="/groups/123/posts/222/">x</a>{STORY}'
+        f'<a href="{href}">10 tháng 5, 2026</a></div>'
+    )
+
+    post = await parse_post(page.locator("body > *"))
+
+    assert post is not None
+    assert post.published_at_raw == "10 tháng 5, 2026"

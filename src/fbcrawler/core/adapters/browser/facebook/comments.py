@@ -26,6 +26,7 @@ from fbcrawler.core.adapters.browser.facebook.comment_target import (
     find_target,
     wait_for_post,
 )
+from fbcrawler.core.adapters.browser.facebook.loading import LoadWatch
 from fbcrawler.core.adapters.browser.facebook.page_helpers import dismiss_dialogs
 from fbcrawler.core.adapters.browser.facebook.post_parser import extract_post_id_from_url
 from fbcrawler.core.adapters.browser.page_state import detect_page_state
@@ -50,6 +51,7 @@ class _Reading:
     filter_verified: bool
     unreadable: int = 0
     foreign: int = 0
+    truncated: int = 0
 
 
 class _Unreadable(Exception):
@@ -74,6 +76,7 @@ async def _says_no_comments(scope: Locator) -> bool:
 
 async def _read_comments(
     scope: Locator,
+    loads: LoadWatch,
     post_id: str,
     limit: int,
     wait_ms: int,
@@ -94,11 +97,18 @@ async def _read_comments(
     kinds = await article_kinds(scope, post_id)
     unparsed: list[int] = []
     include = [kind == "comment" for kind in kinds]
-    found = tuple(await parse_comments(scope, post_id, limit, include=include, unparsed=unparsed))
+    truncated: list[str] = []
+    found = tuple(
+        await parse_comments(
+            scope, post_id, limit, include=include, unparsed=unparsed, truncated=truncated
+        )
+    )
     foreign = kinds.count("foreign")
     unreadable = kinds.count("unknown") + len(unparsed)
 
-    if stop_reason == "EXHAUSTED":
+    if stop_reason in ("EXHAUSTED", "EXPANSION_EMPTY") and await loads.failed():
+        stop_reason = "COMMENTS_LOAD_FAILED"
+    elif stop_reason == "EXHAUSTED":
         if foreign:
             stop_reason = "FOREIGN_COMMENTS"
         elif unreadable:
@@ -107,7 +117,7 @@ async def _read_comments(
             stop_reason = "COMMENTS_STILL_LOADING"
 
     def reading(outcome: str, reason: str) -> _Reading:
-        return _Reading(found, outcome, reason, verified, unreadable, foreign)
+        return _Reading(found, outcome, reason, verified, unreadable, foreign, len(set(truncated)))
 
     # A post that says it has no comments need not offer a filter to verify.
     silent = stop_reason == "EXHAUSTED" and not found and await _says_no_comments(scope)
@@ -127,6 +137,7 @@ async def _read_comments(
 
 async def _read_page(
     page: Page,
+    loads: LoadWatch,
     permalink: str,
     config: CrawlConfig,
     wait_ms: int,
@@ -150,6 +161,7 @@ async def _read_page(
     if target.scope is not None:
         reading = await _read_comments(
             target.scope,
+            loads,
             post_id,
             config.max_comments_per_post,
             wait_ms,
@@ -163,8 +175,9 @@ async def _read_page(
     await _require_ok(page)
 
     post = target.post or PostDraft(external_id=post_id, permalink=permalink)
+    content_outcome = "PARTIAL" if target.truncated else "COMPLETE"
     observation = Observation(
-        content_outcome="COMPLETE" if target.post else "UNVERIFIED",
+        content_outcome=content_outcome if target.post else "UNVERIFIED",
         comments_outcome=reading.outcome,
         stop_reason=None if reading.stop_reason == "EXHAUSTED" else reading.stop_reason,
         evidence={
@@ -172,6 +185,7 @@ async def _read_page(
             "comments_count": len(reading.comments),
             "unreadable_comments": reading.unreadable,
             "foreign_comments": reading.foreign,
+            "truncated_comments": reading.truncated,
         },
     )
     return replace(post, comments=reading.comments), observation, reading.stop_reason
@@ -217,6 +231,7 @@ async def refresh_comments(
     except PlaywrightError as exc:
         return _navigation_failed(exc)
     try:
+        loads = LoadWatch.for_comments(page)
         try:
             await page.goto(permalink, wait_until="domcontentloaded")
         except PlaywrightError as exc:
@@ -225,7 +240,7 @@ async def refresh_comments(
         check()
         try:
             post, observation, stop_reason = await _read_page(
-                page, permalink, config, end_wait_ms, check
+                page, loads, permalink, config, end_wait_ms, check
             )
         except _Unreadable as exc:
             return _failed(str(exc))

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import contextlib
 import hashlib
 import re
 from collections.abc import Sequence
@@ -10,12 +9,11 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 from urllib.parse import parse_qs, urljoin, urlparse, urlunparse
 
-from playwright.async_api import Error as PlaywrightError
-
 if TYPE_CHECKING:
     from playwright.async_api import Locator
 
 from fbcrawler.core.adapters.browser.facebook.attachment_parser import extract_attachments
+from fbcrawler.core.adapters.browser.facebook.text_expansion import expand_text
 from fbcrawler.core.domain.observations import ActorDraft, CommentDraft
 from fbcrawler.core.domain.time_range import parse_time
 
@@ -105,25 +103,16 @@ async def parse_comment_article(
     element: Locator,
     post_id: str,
     parent_comment_id: str | None = None,
+    truncated: list[str] | None = None,
 ) -> CommentDraft | None:
-    """Parse single comment element into CommentDraft."""
+    """Parse single comment element into CommentDraft.
+
+    The id of a comment whose text could not be unfolded is added to `truncated`.
+    """
     if await _is_removed(element):
         return None
 
-    # Expand See more button if present
-    expansion_indexes: list[int] = await element.evaluate(
-        "(root, selector) => Array.from(root.querySelectorAll('[role=\"button\"], button')).flatMap((button, i) => {"
-        "  const name = button.getAttribute('aria-label') || button.textContent?.trim() || '';"
-        "  return button.closest(selector) === root && /^(See more|Xem thêm)$/i.test(name) ? [i] : [];"
-        "})",
-        COMMENT_SELECTOR,
-    )
-    for i in expansion_indexes:
-        btn = element.locator('[role="button"], button').nth(i)
-        with contextlib.suppress(PlaywrightError):
-            if await btn.is_visible() and await btn.is_enabled():
-                await btn.click(timeout=1500)
-                break
+    opened = await expand_text(element, COMMENT_SELECTOR)
 
     fields = await element.evaluate(
         "(root, selector) => {"
@@ -175,6 +164,8 @@ async def parse_comment_article(
     )
     external_id = native_id or generate_comment_hash_id(post_id, profile_url, fields["content"])
     external_parent_id = fields["parent"] or parent_comment_id
+    if truncated is not None and not opened:
+        truncated.append(external_id)
 
     published_at_raw = fields.get("publishedAt")
     published_at = None
@@ -236,11 +227,13 @@ async def parse_comments(
     *,
     include: Sequence[bool] | None = None,
     unparsed: list[int] | None = None,
+    truncated: list[str] | None = None,
 ) -> list[CommentDraft]:
     """Parse comments and replies from container up to max_count limit.
 
     `include` says, per matching element, whether to read it. The indexes of elements that
-    should have given a comment but did not are added to `unparsed`.
+    should have given a comment but did not are added to `unparsed`, and the ids of
+    comments whose text could not be unfolded to `truncated`.
     """
     if max_count <= 0:
         return []
@@ -278,7 +271,7 @@ async def parse_comments(
         parent = parsed_by_index.get(parent_idx)
         parent_id = parent.external_id if parent else None
 
-        comment = await parse_comment_article(items.nth(i), post_id, parent_id)
+        comment = await parse_comment_article(items.nth(i), post_id, parent_id, truncated)
         if not comment:
             if unparsed is not None and not await _is_removed(items.nth(i)):
                 unparsed.append(i)

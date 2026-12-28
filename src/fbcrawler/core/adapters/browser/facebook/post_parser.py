@@ -2,13 +2,10 @@
 
 from __future__ import annotations
 
-import contextlib
 import re
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 from urllib.parse import parse_qs, urljoin, urlparse, urlunparse
-
-from playwright.async_api import Error as PlaywrightError
 
 if TYPE_CHECKING:
     from playwright.async_api import Locator
@@ -18,6 +15,7 @@ from fbcrawler.core.adapters.browser.facebook.comment_parser import (
     COMMENT_SELECTOR,
     IS_MARKED_JS,
 )
+from fbcrawler.core.adapters.browser.facebook.text_expansion import expand_text
 from fbcrawler.core.domain.observations import ActorDraft, PostDraft
 from fbcrawler.core.domain.time_range import parse_time
 
@@ -75,8 +73,25 @@ def canonical_post_permalink(raw_url: str) -> str | None:
         return None
 
 
-async def parse_post(article: Locator) -> PostDraft | None:
-    """Parse a Facebook post article element into a PostDraft."""
+def _names_other_post(href: str, post_id: str) -> bool:
+    """Whether the link leads to another post, such as the one that this post shares."""
+    try:
+        parsed = urlparse(urljoin("https://www.facebook.com", href))
+    except ValueError:
+        return False
+    match = re.search(r"/(?:posts|permalink)/([^/]+)", parsed.path)
+    named = match.group(1) if match else parse_qs(parsed.query).get("story_fbid", [""])[0]
+    if named.isdigit():
+        return named != post_id
+    # One post can have both kinds of id, so another kind only counts outside groups.
+    return bool(named) and not parsed.path.startswith("/groups/")
+
+
+async def parse_post(article: Locator, truncated: list[str] | None = None) -> PostDraft | None:
+    """Parse a Facebook post article element into a PostDraft.
+
+    The id of a post whose text could not be unfolded is added to `truncated`.
+    """
     is_comment = await article.evaluate(
         "(root, selector) => !!root.parentElement?.closest(selector) || /^(Comment by|Bình luận của)/i.test(root.getAttribute('aria-label') || '')",
         COMMENT_SELECTOR,
@@ -84,21 +99,7 @@ async def parse_post(article: Locator) -> PostDraft | None:
     if is_comment:
         return None
 
-    # Expand See more button if present
-    expansion_indexes: list[int] = await article.evaluate(
-        "(root, selector) => Array.from(root.querySelectorAll('[role=\"button\"], button')).flatMap((button, i) => {"
-        "  const owner = button.closest(selector);"
-        "  const name = button.getAttribute('aria-label') || button.textContent?.trim() || '';"
-        "  return (!owner || owner === root || !root.contains(owner)) && /^(See more|Xem thêm)$/i.test(name) ? [i] : [];"
-        "})",
-        COMMENT_SELECTOR,
-    )
-    for i in expansion_indexes:
-        btn = article.locator('[role="button"], button').nth(i)
-        with contextlib.suppress(PlaywrightError):
-            if await btn.is_visible() and await btn.is_enabled():
-                await btn.click(timeout=1500)
-                break
+    opened = await expand_text(article, COMMENT_SELECTOR)
 
     fields = await article.evaluate(
         "(root, selector) => {"
@@ -174,6 +175,9 @@ async def parse_post(article: Locator) -> PostDraft | None:
     if not post_id or not permalink:
         return None
 
+    if truncated is not None and not opened:
+        truncated.append(post_id)
+
     now = datetime.now(UTC)
     published_at_raw = None
     published_at = None
@@ -181,7 +185,7 @@ async def parse_post(article: Locator) -> PostDraft | None:
 
     for link in links:
         href = link.get("href", "")
-        if re.search(r"comment_id=|/user/|profile\.php", href):
+        if re.search(r"comment_id=|/user/|profile\.php", href) or _names_other_post(href, post_id):
             continue
         label = link.get("label", "")
         if label:

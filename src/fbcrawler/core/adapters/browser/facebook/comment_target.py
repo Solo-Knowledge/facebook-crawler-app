@@ -48,6 +48,8 @@ class Target:
     post: PostDraft | None
     # Where its comments may be read; None if nothing on the page can be tied to the post.
     scope: Locator | None
+    # Whether some text of the post could not be unfolded.
+    truncated: bool = False
 
 
 @dataclass(frozen=True)
@@ -55,6 +57,7 @@ class _Unit:
     element: Locator
     post: PostDraft | None
     visible: bool
+    truncated: bool
 
 
 async def _post_units(root: Page | Locator) -> list[_Unit]:
@@ -68,7 +71,9 @@ async def _post_units(root: Page | Locator) -> list[_Unit]:
         if is_outermost and not is_comment:
             # Hidden posts are never the wanted one, but their comments must stay out.
             visible = await element.is_visible()
-            units.append(_Unit(element, await parse_post(element), visible))
+            truncated: list[str] = []
+            post = await parse_post(element, truncated)
+            units.append(_Unit(element, post, visible, bool(truncated)))
     return units
 
 
@@ -145,7 +150,8 @@ async def _matching_dialog(
         if unit := _match(units, post_id):
             # In a dialog that holds other posts too, only the post itself is safe to read.
             shared = any([await _is_post(other) for other in units if other is not unit])
-            return Target(unit.post, await _mark(unit.element if shared else dialog, [unit]))
+            scope = await _mark(unit.element if shared else dialog, [unit])
+            return Target(unit.post, scope, unit.truncated)
     return None
 
 
@@ -167,8 +173,8 @@ async def _on_page(page: Page, post_id: str | None) -> Target | None:
             main = page.locator('[role="main"]')
             holds = await main.count() and await main.first.locator(ARTICLES).count()
             scope = main.first if holds else page.locator("body")
-            return Target(unit.post, await _mark(scope, [unit]))
-        return Target(unit.post, await _mark(unit.element, [unit]))
+            return Target(unit.post, await _mark(scope, [unit]), unit.truncated)
+        return Target(unit.post, await _mark(unit.element, [unit]), unit.truncated)
     if post_id is None:
         return None
     if not units and not any(await comment_flags(page.locator(COMMENT_SELECTOR))):
