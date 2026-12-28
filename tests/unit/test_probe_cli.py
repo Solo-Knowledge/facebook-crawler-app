@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from fbcrawler.probe import cli
+from fbcrawler.probe import cli, runner
 from fbcrawler.probe.report import GroupResult, ProbeRun
 from fbcrawler.probe.runner import ProbeConfig, group_url
 
@@ -36,7 +36,7 @@ def crawled(monkeypatch: pytest.MonkeyPatch) -> list[tuple[Path, ProbeConfig]]:
     """Replace the crawl by one that only records what it was asked to do."""
     calls: list[tuple[Path, ProbeConfig]] = []
 
-    async def run_probe(paths: Any, config: ProbeConfig) -> ProbeRun:
+    async def run_probe(paths: Any, config: ProbeConfig, **_: Any) -> ProbeRun:
         calls.append((paths.base, config))
         return GOOD
 
@@ -117,7 +117,7 @@ def test_run_uses_the_given_groups(
 
 
 def test_run_that_is_not_good_exits_3(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    async def run_probe(paths: Any, config: ProbeConfig) -> ProbeRun:
+    async def run_probe(paths: Any, config: ProbeConfig, **_: Any) -> ProbeRun:
         return ProbeRun(GOOD.started_at, "LOGIN_REQUIRED", None, "", ())
 
     monkeypatch.setattr(cli, "run_probe", run_probe)
@@ -162,7 +162,7 @@ def test_a_broken_config_of_the_task_is_recorded(
 def test_unexpected_error_is_one_redacted_line_and_recorded(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    async def run_probe(paths: Any, config: ProbeConfig) -> ProbeRun:
+    async def run_probe(paths: Any, config: ProbeConfig, **_: Any) -> ProbeRun:
         raise RuntimeError("broke with xs=BIMAT here")
 
     monkeypatch.setattr(cli, "run_probe", run_probe)
@@ -310,3 +310,53 @@ def test_module_prints_on_a_cp1252_console(tmp_path: Path) -> None:
     )
     assert done.returncode == 0
     assert "Chưa có lượt nào" in done.stdout.decode("utf-8")
+
+
+@pytest.mark.parametrize("saved", [None, '{"old": true}'])
+@pytest.mark.parametrize("failure", [5, KeyboardInterrupt])
+def test_a_failed_install_keeps_the_previous_config(
+    tmp_path: Path,
+    windows_exe: list[list[str]],
+    monkeypatch: pytest.MonkeyPatch,
+    saved: str | None,
+    failure: Any,
+) -> None:
+    def run(argv: list[str], **_: Any) -> Any:
+        if failure is KeyboardInterrupt:
+            raise KeyboardInterrupt
+        return subprocess.CompletedProcess(argv, failure)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    config = tmp_path / "probe.json"
+    if saved:
+        config.write_text(saved, encoding="utf-8")
+    assert cli.main(["install-task", "--data", str(tmp_path), "--group", GROUP]) == 1
+    assert (config.read_text(encoding="utf-8") if config.exists() else None) == saved
+
+
+@pytest.mark.parametrize("folder", [r"\\may\chia-se\probe", "//may/chia-se", r"Z:\probe"])
+def test_install_refuses_a_network_folder(
+    folder: str,
+    windows_exe: list[list[str]],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    roots: list[str] = []
+
+    def drive_type(root: str) -> int:
+        roots.append(root)
+        return 4  # DRIVE_REMOTE
+
+    monkeypatch.setattr(runner, "_drive_type", drive_type)
+    # The made-up folder must not be turned into one below the current folder.
+    monkeypatch.setattr(cli, "_data_dir", lambda args: Path(args.data))
+    assert cli.main(["install-task", "--data", folder, "--group", GROUP]) == 1
+    assert "ổ mạng" in capsys.readouterr().err
+    assert not windows_exe
+    assert roots == (["Z:\\"] if folder.startswith("Z") else [])
+
+
+def test_local_drives_are_not_network(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(runner, "_drive_type", lambda root: 3)  # DRIVE_FIXED
+    assert not runner.is_network_path(Path(r"C:\probe"))

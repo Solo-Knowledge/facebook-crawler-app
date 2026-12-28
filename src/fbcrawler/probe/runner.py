@@ -3,14 +3,18 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import ctypes
 import os
 import re
+import signal
+import subprocess
 import sys
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from urllib.parse import urlsplit
 from uuid import UUID
 
@@ -38,6 +42,7 @@ _GROUP_PATH = re.compile(r"/groups/([A-Za-z0-9._-]+)(?:/.*)?")
 # Pages under /groups/ that are not a group.
 _NOT_GROUPS = (".", "..", "create", "discover", "feed", "joins", "search")
 _SESSION_LOST = ("LOGIN_REQUIRED", "CHALLENGED")
+_DRIVE_REMOTE = 4
 
 
 @dataclass(frozen=True)
@@ -54,8 +59,22 @@ class Limits:
     """How long a run waits. A hang would stop every later run of the scheduled task."""
 
     end_wait_ms: int = 5000
+    open_seconds: float = 240
     session_seconds: float = 120
     group_seconds: float = 900
+    close_seconds: float = 60
+
+    def run_seconds(self, groups: int) -> float:
+        """The longest a whole run may take before the program gives it up.
+
+        The limits inside the run cannot stop a browser call that ignores cancellation.
+        """
+        return (
+            self.open_seconds
+            + self.session_seconds
+            + self.group_seconds * groups
+            + self.close_seconds
+        )
 
 
 def group_url(url: str) -> str:
@@ -114,6 +133,56 @@ def boot_id() -> str:
     return boot_id_at(datetime.now(UTC), uptime())
 
 
+def _drive_type(root: str) -> int:
+    if sys.platform != "win32":
+        return 0
+    return int(ctypes.windll.kernel32.GetDriveTypeW(root))
+
+
+def is_network_path(path: Path) -> bool:
+    """Whether the path is on a share, which a task run after logout cannot see."""
+    text = str(path)
+    if text.startswith(("\\\\", "//")):
+        return True
+    drive = re.match(r"[A-Za-z]:", text)
+    return drive is not None and _drive_type(f"{drive[0]}\\") == _DRIVE_REMOTE
+
+
+def _descendants() -> list[int]:
+    """Return every process started by this one, directly or not."""
+    listing = subprocess.run(
+        ["ps", "-A", "-o", "pid=,ppid="], capture_output=True, text=True, timeout=10, check=True
+    )
+    children: dict[int, list[int]] = {}
+    for line in listing.stdout.splitlines():
+        child, parent = line.split()
+        children.setdefault(int(parent), []).append(int(child))
+    found = [os.getpid()]
+    for pid in found:
+        found += children.get(pid, [])
+    return found[1:]
+
+
+def end_process_tree(exit_code: int) -> None:
+    """End this program and its browser now, so that the profile is free again."""
+    try:
+        with contextlib.suppress(Exception):
+            if sys.platform == "win32":
+                # Ends this process as well; the line below is for when it could not.
+                subprocess.run(
+                    ["taskkill", "/F", "/T", "/PID", str(os.getpid())],
+                    capture_output=True,
+                    timeout=30,
+                    check=False,
+                )
+            else:
+                for pid in _descendants():
+                    with contextlib.suppress(OSError):
+                        os.kill(pid, signal.SIGKILL)
+    finally:
+        os._exit(exit_code)
+
+
 def empty_run(session_status: str, error: str | None = None) -> ProbeRun:
     """Return a run that starts now and has read no group."""
     return ProbeRun(
@@ -136,6 +205,8 @@ class _Tally:
     posts_with_content: int = 0
     posts_with_time: int = 0
     comment_outcomes: list[str] = field(default_factory=list)
+    comment_stop_reasons: list[str] = field(default_factory=list)
+    feed_finished: bool = False
     comments_seen: int = 0
 
 
@@ -169,18 +240,30 @@ async def _read_group(
     )
     tally.feed_outcome = outcome.observation.content_outcome
     tally.feed_stop_reason = outcome.stop_reason
+    tally.feed_finished = True
+    if outcome.stop_reason in _SESSION_LOST:
+        return outcome.stop_reason
     for permalink in permalinks:
-        if outcome.stop_reason in _SESSION_LOST:
-            break
-        outcome = await runtime.refresh_comments(
-            ref,
-            permalink,
-            CrawlConfig(mode="comments"),
-            on_snapshot,
-            end_wait_ms=limits.end_wait_ms,
-        )
+        try:
+            outcome = await runtime.refresh_comments(
+                ref,
+                permalink,
+                CrawlConfig(mode="comments"),
+                on_snapshot,
+                end_wait_ms=limits.end_wait_ms,
+            )
+        except Exception as error:  # the other posts may still be readable
+            task = asyncio.current_task()
+            if task is not None and task.cancelling():
+                raise  # the time limit of the group ran out during the cleanup of this read
+            tally.comment_outcomes.append("FAILED")
+            tally.comment_stop_reasons.append(type(error).__name__)
+            continue
         tally.comment_outcomes.append(outcome.observation.comments_outcome or "FAILED")
-    return outcome.stop_reason if outcome.stop_reason in _SESSION_LOST else None
+        tally.comment_stop_reasons.append(outcome.stop_reason)
+        if outcome.stop_reason in _SESSION_LOST:
+            return outcome.stop_reason
+    return None
 
 
 async def _probe_group(
@@ -196,8 +279,12 @@ async def _probe_group(
             lost = await _read_group(runtime, ref, url, config, limits, tally)
     except Exception as error:  # noqa: BLE001 - one group must not stop the others
         # Only the kind of the error: its message can quote the page.
-        tally.feed_outcome = "FAILED"
-        tally.feed_stop_reason = "TIMED_OUT" if deadline.expired() else type(error).__name__
+        reason = "TIMED_OUT" if deadline.expired() else type(error).__name__
+        if tally.feed_finished:
+            tally.comment_outcomes.append("TIMED_OUT" if deadline.expired() else "FAILED")
+            tally.comment_stop_reasons.append(reason)
+        else:
+            tally.feed_outcome, tally.feed_stop_reason = "FAILED", reason
     result = GroupResult(
         group=url.rstrip("/").rsplit("/", 1)[-1],
         feed_outcome=tally.feed_outcome,
@@ -208,35 +295,69 @@ async def _probe_group(
         comment_outcomes=tuple(tally.comment_outcomes),
         comments_seen=tally.comments_seen,
         seconds=round(time.monotonic() - started, 3),
+        comment_stop_reasons=tuple(tally.comment_stop_reasons),
     )
     return result, lost
 
 
-async def run_probe(paths: Paths, config: ProbeConfig, *, limits: Limits = Limits()) -> ProbeRun:
-    """Crawl once, headless. A failure is part of the result, so that it gets logged."""
+async def _crawl(
+    runtime: BrowserRuntime,
+    ref: BrowserRef,
+    run: ProbeRun,
+    config: ProbeConfig,
+    limits: Limits,
+    on_group: Callable[[GroupResult], None] | None,
+) -> ProbeRun:
+    deadline = asyncio.timeout(limits.session_seconds)
+    try:
+        async with deadline:
+            check = await check_session(runtime.get_context(ref))
+    except Exception as error:  # noqa: BLE001 - a dead driver raises bare Exception
+        status = "SESSION_CHECK_FAILED" if deadline.expired() else run.session_status
+        return replace(run, session_status=status, error=describe_error(error))
+    status = check.status
+    groups: list[GroupResult] = []
+    if status == "READY":
+        for url in config.group_urls:
+            result, lost = await _probe_group(runtime, ref, url, config, limits)
+            groups.append(result)
+            if on_group:
+                on_group(result)
+            if lost:
+                status = lost
+                break
+    return replace(run, session_status=status, groups=tuple(groups))
+
+
+async def run_probe(
+    paths: Paths,
+    config: ProbeConfig,
+    *,
+    limits: Limits = Limits(),
+    on_group: Callable[[GroupResult], None] | None = None,
+    on_result: Callable[[ProbeRun], object] | None = None,
+) -> ProbeRun:
+    """Crawl once, headless. A failure is part of the result, so that it gets logged.
+
+    `on_result` gets the finished run before the browser is closed, because closing can hang.
+    """
     run = empty_run("BROWSER_FAILED")
     runtime = BrowserRuntime(paths)
-    try:
-        ref = await runtime.open(PROFILE)
-    except SessionBusyError as error:
-        return replace(run, session_status="BUSY", error=describe_error(error))
-    except Exception as error:  # noqa: BLE001
-        return replace(run, error=describe_error(error))
-    groups: list[GroupResult] = []
+    ref = None
     try:
         try:
-            async with asyncio.timeout(limits.session_seconds):
-                check = await check_session(runtime.get_context(ref))
-        except Exception as error:  # noqa: BLE001 - a dead driver raises bare Exception
-            return replace(run, error=describe_error(error))
-        status = check.status
-        if status == "READY":
-            for url in config.group_urls:
-                result, lost = await _probe_group(runtime, ref, url, config, limits)
-                groups.append(result)
-                if lost:
-                    status = lost
-                    break
+            ref = await runtime.open(PROFILE)
+        except SessionBusyError as error:
+            run = replace(run, session_status="BUSY", error=describe_error(error))
+        except Exception as error:  # noqa: BLE001
+            run = replace(run, error=describe_error(error))
+        else:
+            run = await _crawl(runtime, ref, run, config, limits, on_group)
+        if on_result:
+            on_result(run)
     finally:
-        await runtime.close(ref)
-    return replace(run, session_status=status, groups=tuple(groups))
+        if ref is not None:
+            # The result is complete; a browser that fails to close does not change it.
+            with contextlib.suppress(Exception):
+                await runtime.close(ref)
+    return run

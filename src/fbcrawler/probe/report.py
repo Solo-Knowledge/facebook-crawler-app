@@ -5,10 +5,13 @@ from __future__ import annotations
 import json
 import os
 import re
+import threading
+import time
 from collections import Counter
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timedelta
 from pathlib import Path
+from typing import BinaryIO
 
 from fbcrawler.core.config.redaction import redact
 
@@ -18,6 +21,10 @@ _SAME_BOOT = timedelta(minutes=2)
 _RECENT_RUNS = 10
 _TOP_REASONS = 5
 _ERROR_CHARS = 200
+# Lines of a browser launch log that say why it died, one of each kind.
+_TELLING_LINES = (re.compile(r"\[err\]"), re.compile(r"(?i)exit ?code"))
+_OPEN_ATTEMPTS = 3
+_OPEN_RETRY_SECONDS = 0.5
 _USER_FOLDER = re.compile(r"(?i)([\\/]+(?:users|home)[\\/]+)[^\\/\n'\"]+")
 
 
@@ -38,6 +45,7 @@ class GroupResult:
     comment_outcomes: tuple[str, ...]
     comments_seen: int
     seconds: float
+    comment_stop_reasons: tuple[str, ...] = ()  # fixed codes, one per comment read
 
 
 @dataclass(frozen=True)
@@ -52,14 +60,21 @@ class ProbeRun:
     error: str | None = None  # redacted
 
 
+def _clean(line: str) -> str:
+    """Return the line without secrets or the name of the Windows user, cut short."""
+    home = str(Path.home())
+    if len(home) > 3:
+        line = line.replace(home, "~")
+    return redact(_USER_FOLDER.sub(r"\1***", line.strip()))[:_ERROR_CHARS]
+
+
 def describe_error(error: BaseException) -> str:
     """Name an error in one short line without secrets or the name of the Windows user."""
     lines = str(error).strip().splitlines()
-    message = lines[0] if lines else ""
-    home = str(Path.home())
-    if len(home) > 3:
-        message = message.replace(home, "~")
-    message = redact(_USER_FOLDER.sub(r"\1***", message))[:_ERROR_CHARS]
+    parts = lines[:1]
+    for telling in _TELLING_LINES:
+        parts += next(([line] for line in lines[1:] if telling.search(line)), [])
+    message = " | ".join(_clean(part) for part in parts)
     return f"{type(error).__name__}: {message}" if message else type(error).__name__
 
 
@@ -70,7 +85,8 @@ def _group_problems(group: GroupResult) -> list[str]:
     if group.posts_seen <= 0:
         problems.append("không có bài nào")
     if not any(outcome in _GOOD_OUTCOMES for outcome in group.comment_outcomes):
-        problems.append("không đọc được bình luận")
+        codes = ", ".join(dict.fromkeys(group.comment_stop_reasons))
+        problems.append("không đọc được bình luận" + (f" ({codes})" if codes else ""))
     return problems
 
 
@@ -83,29 +99,106 @@ def is_good(run: ProbeRun) -> bool:
     )
 
 
-def append_run(path: Path, run: ProbeRun) -> None:
-    """Add the run as one JSON line and force it to disk."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    line = json.dumps(asdict(run), ensure_ascii=False) + "\n"
-    with path.open("a+b") as file:
-        # A line torn by a power cut must not swallow this one.
+def _spare(path: Path) -> Path:
+    """Return the file used when the log itself cannot be opened."""
+    return path.with_name(f"{path.stem}-2{path.suffix}")
+
+
+def _open_log(path: Path) -> tuple[BinaryIO, bool]:
+    """Open for appending and say whether the last line is torn."""
+    file = path.open("a+b")
+    try:
+        torn = False
         if file.seek(0, os.SEEK_END):
             file.seek(-1, os.SEEK_END)
-            if file.read(1) != b"\n":
-                line = "\n" + line
+            torn = file.read(1) != b"\n"
+    except OSError:
+        file.close()
+        raise
+    return file, torn
+
+
+def append_run(path: Path, run: ProbeRun) -> Path:
+    """Add the run as one JSON line, force it to disk and return the file written.
+
+    Another program may hold the log, so after a few attempts a second file is used.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    for _ in range(_OPEN_ATTEMPTS):
+        try:
+            file, torn = _open_log(path)
+            break
+        except OSError:
+            time.sleep(_OPEN_RETRY_SECONDS)
+    else:
+        path = _spare(path)
+        file, torn = _open_log(path)
+    line = json.dumps(asdict(run), ensure_ascii=False) + "\n"
+    # A line torn by a power cut must not swallow this one.
+    if torn:
+        line = "\n" + line
+    with file:
         file.write(line.encode("utf-8", errors="replace"))
         file.flush()
         os.fsync(file.fileno())
+    return path
+
+
+class RunRecorder:
+    """Writes exactly one line for a run, whether it ends by itself or has to be given up."""
+
+    def __init__(self, path: Path, hung: ProbeRun) -> None:
+        """`hung` is the line to write, with the groups finished, if the run never ends."""
+        self.path = path
+        self.written: ProbeRun | None = None
+        self._hung = hung
+        # The time limit fires on a thread of its own.
+        self._lock = threading.Lock()
+
+    def add_group(self, group: GroupResult) -> None:
+        """Remember a finished group."""
+        with self._lock:
+            self._hung = replace(self._hung, groups=(*self._hung.groups, group))
+
+    def write(self, run: ProbeRun) -> ProbeRun:
+        """Write the run unless a line is already there, and return the one that is."""
+        with self._lock:
+            return self._write(run)
+
+    def hang(self) -> ProbeRun:
+        """Give the run up, unless it has been written already."""
+        with self._lock:
+            return self._write(self._hung)
+
+    def _write(self, run: ProbeRun) -> ProbeRun:
+        if self.written is None:
+            self.path = append_run(self.path, run)
+            self.written = run
+        return self.written
+
+
+def _parse_group(data: dict[str, object]) -> GroupResult:
+    lists = ("comment_outcomes", "comment_stop_reasons")
+    group = GroupResult(**{**data, **{name: tuple(data[name]) for name in lists if name in data}})  # type: ignore[arg-type]
+    counters = (
+        group.posts_seen,
+        group.posts_with_content,
+        group.posts_with_time,
+        group.comments_seen,
+    )
+    texts = (*group.comment_outcomes, *group.comment_stop_reasons)
+    if not all(isinstance(value, int) for value in counters):
+        raise TypeError("counters")
+    if not all(isinstance(value, str) for value in texts):
+        raise TypeError("outcomes")
+    return group
 
 
 def _parse(line: bytes) -> ProbeRun | None:
     """Return the run written on the line, if the line holds one."""
     try:
         data = json.loads(line.decode("utf-8"))
-        groups = tuple(
-            GroupResult(**{**group, "comment_outcomes": tuple(group["comment_outcomes"])})
-            for group in data["groups"]
-        )
+        groups = tuple(_parse_group(group) for group in data["groups"])
         run = ProbeRun(**{**data, "groups": groups})
     except (ValueError, TypeError, KeyError):
         return None
@@ -115,10 +208,6 @@ def _parse(line: bytes) -> ProbeRun | None:
         and isinstance(run.windows_session_id, int | None)
         and isinstance(run.boot_id, str)
         and isinstance(run.error, str | None)
-        and all(
-            isinstance(group.posts_seen, int) and isinstance(group.comments_seen, int)
-            for group in run.groups
-        )
     )
     return run if valid else None
 
@@ -133,12 +222,12 @@ def _boot_numbers(runs: list[ProbeRun]) -> list[int | None]:
             times.append(None)
     numbers: dict[datetime, int] = {}
     number, previous = 0, None
-    for time in sorted({time for time in times if time is not None}):
-        if previous is not None and time - previous > _SAME_BOOT:
+    for boot_time in sorted({value for value in times if value is not None}):
+        if previous is not None and boot_time - previous > _SAME_BOOT:
             number += 1
-        numbers[time] = number
-        previous = time
-    return [None if time is None else numbers[time] for time in times]
+        numbers[boot_time] = number
+        previous = boot_time
+    return [None if value is None else numbers[value] for value in times]
 
 
 def _reasons(run: ProbeRun) -> list[str]:
@@ -155,11 +244,17 @@ def _line(run: ProbeRun) -> str:
     else:
         desktop = "không màn hình" if run.windows_session_id == 0 else "có màn hình"
     groups = "; ".join(
-        f"{group.group}: {group.posts_seen} bài, {group.comments_seen} bình luận"
+        f"{group.group}: {group.posts_seen} bài ({group.posts_with_content} có nội dung, "
+        f"{group.posts_with_time} có thời gian), {group.comments_seen} bình luận"
         for group in run.groups
     )
     verdict = "tốt" if is_good(run) else "không tốt"
     return f"  {run.started_at}  {desktop}  {run.session_status}  {verdict}  {groups}".rstrip()
+
+
+def _is_weak(run: ProbeRun) -> bool:
+    """Whether a good run read so little that its pages deserve a look."""
+    return any(not group.posts_with_content or not group.comments_seen for group in run.groups)
 
 
 def _table(runs: list[ProbeRun]) -> list[str]:
@@ -180,6 +275,10 @@ def _table(runs: list[ProbeRun]) -> list[str]:
     lines = [
         f"Tổng số lượt: {len(runs)}",
         f"Lượt tốt: {good}",
+        (
+            "Lượt tốt nhưng bằng chứng yếu (nhóm 0 bài có nội dung hoặc 0 bình luận): "
+            f"{sum(is_good(run) and _is_weak(run) for run in runs)}"
+        ),
         f"Lượt không có màn hình: {len(background)}, trong đó tốt: {good_background}{share}",
         f"Số lần khởi động máy: {len({boot for boot in boots if boot is not None})}",
         "Có lượt tốt không màn hình sau khi khởi động lại: " + ("có" if after_reboot else "chưa"),
@@ -196,13 +295,19 @@ def _table(runs: list[ProbeRun]) -> list[str]:
 
 def summarize(path: Path) -> str:
     """Return the report of the log, which may be missing or partly damaged."""
-    try:
-        content = path.read_bytes()
-    except FileNotFoundError:
-        content = b""
-    parsed = [_parse(line) for line in content.split(b"\n") if line.strip()]
-    runs = [run for run in parsed if run is not None]
+    parsed: list[ProbeRun | None] = []
+    unreadable = []
+    for file in (path, _spare(path)):
+        try:
+            content = file.read_bytes()
+        except FileNotFoundError:
+            continue
+        except OSError:
+            unreadable.append(f"Không đọc được tệp {file.name}, hãy đóng chương trình đang mở nó.")
+            continue
+        parsed += [_parse(line) for line in content.split(b"\n") if line.strip()]
+    runs = sorted((run for run in parsed if run is not None), key=lambda run: run.started_at)
     lines = _table(runs) if runs else ["Chưa có lượt nào được ghi."]
     if skipped := len(parsed) - len(runs):
         lines.append(f"Bỏ qua {skipped} dòng hỏng trong tệp ghi.")
-    return "\n".join(lines)
+    return "\n".join(lines + unreadable)

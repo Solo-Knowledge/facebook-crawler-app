@@ -11,6 +11,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import threading
 from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any
@@ -20,11 +21,22 @@ from fbcrawler.core.adapters.browser.profile_lock import SessionBusyError
 from fbcrawler.core.adapters.browser.runtime import BrowserRuntime
 from fbcrawler.core.adapters.browser.session import check_session
 from fbcrawler.core.config.paths import Paths
-from fbcrawler.probe.report import InputError, append_run, describe_error, is_good, summarize
+from fbcrawler.probe.report import (
+    InputError,
+    ProbeRun,
+    RunRecorder,
+    append_run,
+    describe_error,
+    is_good,
+    summarize,
+)
 from fbcrawler.probe.runner import (
     PROFILE,
+    Limits,
     ProbeConfig,
     empty_run,
+    end_process_tree,
+    is_network_path,
     probe_config,
     run_probe,
 )
@@ -32,6 +44,7 @@ from fbcrawler.probe.scheduler import create_command, current_user, delete_comma
 
 LOG_NAME = "probe-runs.jsonl"
 CONFIG_NAME = "probe.json"
+LIMITS = Limits()
 _SELFTEST_TEXT = "Kiểm tra tiếng Việt: Đường dẫn, bình luận, ảnh."
 
 
@@ -136,6 +149,51 @@ def _login(args: argparse.Namespace) -> int:
     return 1
 
 
+def _exit_code(run: ProbeRun) -> int:
+    if run.session_status == "PROGRAM_ERROR":
+        return 1
+    return 0 if is_good(run) else 3
+
+
+def _give_up(recorder: RunRecorder) -> None:
+    """The run is stuck in the browser: log what there is and end everything."""
+    code = 1
+    # Nothing may keep the program alive, not even a log that cannot be written.
+    try:
+        code = _exit_code(recorder.hang())
+    finally:
+        end_process_tree(code)
+
+
+def _crawl(paths: Paths, config: ProbeConfig, log: Path) -> tuple[ProbeRun, Path]:
+    """Run the probe under a hard time limit; return the logged run and the file it is in."""
+    recorder = RunRecorder(log, empty_run("HUNG", "Lượt chạy bị treo, chương trình tự kết thúc."))
+    watchdog = threading.Timer(
+        LIMITS.run_seconds(len(config.group_urls)), _give_up, args=[recorder]
+    )
+    watchdog.daemon = True
+    watchdog.start()
+    try:
+        try:
+            run = asyncio.run(
+                run_probe(
+                    paths,
+                    config,
+                    limits=LIMITS,
+                    on_group=recorder.add_group,
+                    on_result=recorder.write,
+                )
+            )
+        except Exception as error:
+            recorder.write(empty_run("PROGRAM_ERROR", describe_error(error)))
+            raise
+        return recorder.write(run), recorder.path
+    finally:
+        watchdog.cancel()
+        # A time limit that is already firing has to finish ending the program.
+        watchdog.join()
+
+
 def _run(args: argparse.Namespace) -> int:
     if args.config and args.data:
         raise InputError("Chỉ dùng một trong hai: --data hoặc --config.")
@@ -152,12 +210,7 @@ def _run(args: argparse.Namespace) -> int:
         if saved and data.is_dir():
             append_run(log, empty_run("CONFIG_ERROR", describe_error(error)))
         raise
-    try:
-        run = asyncio.run(run_probe(Paths.create(data), config))
-    except Exception as error:
-        append_run(log, empty_run("PROGRAM_ERROR", describe_error(error)))
-        raise
-    append_run(log, run)
+    run, log = _crawl(Paths.create(data), config, log)
     say(f"Trạng thái phiên: {run.session_status}")
     if run.error:
         say(f"Lỗi: {run.error}")
@@ -192,13 +245,28 @@ def _install_task(args: argparse.Namespace) -> int:
     _require_windows()
     if not getattr(sys, "frozen", False):
         raise InputError("install-task chỉ chạy từ bản đóng gói fbcrawler-probe.exe.")
-    path = _data_dir(args) / CONFIG_NAME
+    data = _data_dir(args)
+    if is_network_path(data):
+        raise InputError(
+            f"Thư mục dữ liệu {data} nằm trên ổ mạng, sau khi đăng xuất sẽ không còn. "
+            "Hãy chọn thư mục trên ổ đĩa của máy này."
+        )
+    path = data / CONFIG_NAME
     command = create_command(
         Path(sys.executable), path, args.every_minutes, current_user(os.environ)
     )
+    previous = path.read_bytes() if path.exists() else None
     _save_config(path, config)
     say("Windows sẽ hỏi mật khẩu của tài khoản này. Chương trình không nhìn thấy mật khẩu.")
-    _schtasks(command)
+    try:
+        _schtasks(command)
+    except BaseException:
+        # An existing task must keep reading the groups it was made with.
+        if previous is None:
+            path.unlink()
+        else:
+            path.write_bytes(previous)
+        raise
     say(f"Đã tạo tác vụ, chạy mỗi {args.every_minutes} phút. Cấu hình: {path}")
     say("Tác vụ dùng phiên đăng nhập của đúng tài khoản Windows này và thư mục dữ liệu này.")
     return 0

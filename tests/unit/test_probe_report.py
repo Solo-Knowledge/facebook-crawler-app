@@ -6,12 +6,15 @@ import json
 from dataclasses import asdict, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import pytest
 
+from fbcrawler.probe import report
 from fbcrawler.probe.report import (
     GroupResult,
     ProbeRun,
+    RunRecorder,
     append_run,
     describe_error,
     is_good,
@@ -170,6 +173,93 @@ def test_summary_lists_failure_reasons_and_the_last_runs(tmp_path: Path) -> None
     assert "- 1 × BROWSER_FAILED: Error: hỏng" in text
     assert "2026-12-01T00:05" not in text
     assert "2026-12-01T00:06" in text
+
+
+def test_summary_shows_how_much_each_run_read(tmp_path: Path) -> None:
+    empty_posts = replace(RUN, groups=(replace(GROUP, posts_with_content=0),))
+    no_comments = replace(RUN, groups=(GROUP, replace(GROUP, comments_seen=0)))
+    bad = replace(RUN, groups=(replace(GROUP, posts_seen=0, posts_with_content=0),))
+    text = summarize(write(tmp_path, RUN, empty_posts, no_comments, bad))
+    assert "123: 3 bài (3 có nội dung, 3 có thời gian), 2 bình luận" in text
+    assert "Lượt tốt nhưng bằng chứng yếu (nhóm 0 bài có nội dung hoặc 0 bình luận): 2" in text
+
+
+def test_summary_shows_why_comments_were_not_read(tmp_path: Path) -> None:
+    group = replace(
+        GROUP,
+        comment_outcomes=("UNVERIFIED", "FAILED"),
+        comment_stop_reasons=("UNVERIFIED_FILTER", "TIMED_OUT"),
+    )
+    text = summarize(write(tmp_path, replace(RUN, groups=(group,))))
+    assert "123: không đọc được bình luận (UNVERIFIED_FILTER, TIMED_OUT)" in text
+
+
+def test_a_line_without_comment_stop_reasons_still_parses(tmp_path: Path) -> None:
+    data = asdict(RUN)
+    del data["groups"][0]["comment_stop_reasons"]
+    path = tmp_path / "probe-runs.jsonl"
+    path.write_text(json.dumps(data) + "\n", encoding="utf-8")
+    assert "Lượt tốt: 1" in summarize(path)
+
+
+def test_a_log_that_cannot_be_opened_goes_to_a_second_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "probe-runs.jsonl"
+    append_run(path, RUN)
+    real_open = Path.open
+    attempts: list[Path] = []
+
+    def locked(self: Path, *args: Any, **kwargs: Any) -> Any:
+        if self == path:
+            attempts.append(self)
+            raise PermissionError("locked")
+        return real_open(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", locked)
+    monkeypatch.setattr(report.time, "sleep", lambda _: None)
+    later = replace(RUN, started_at="2026-12-28T03:00:00+00:00", session_status="BUSY")
+    assert append_run(path, later) == tmp_path / "probe-runs-2.jsonl"
+    assert len(attempts) > 1
+    monkeypatch.undo()
+    text = summarize(path)
+    assert "Tổng số lượt: 2" in text
+    assert "Trạng thái phiên ở lượt cuối: BUSY" in text
+
+
+def test_the_recorder_writes_exactly_one_line(tmp_path: Path) -> None:
+    path = tmp_path / "probe-runs.jsonl"
+    hung = replace(RUN, session_status="HUNG", groups=())
+    recorder = RunRecorder(path, hung)
+    recorder.add_group(GROUP)
+    assert recorder.hang() == replace(hung, groups=(GROUP,))
+    recorder.write(RUN)
+    assert recorder.hang().session_status == "HUNG"
+    assert len(path.read_text(encoding="utf-8").splitlines()) == 1
+
+    other = RunRecorder(tmp_path / "other.jsonl", hung)
+    other.write(RUN)
+    assert other.hang() == RUN
+    assert len(other.path.read_text(encoding="utf-8").splitlines()) == 1
+
+
+def test_browser_launch_errors_keep_the_telling_lines() -> None:
+    message = (
+        "BrowserType.launch_persistent_context: Target page, context or browser has been closed\n"
+        "Browser logs:\n\nCall log:\n"
+        "  - <launching> /home/tennguoi/chrome --user-data-dir=/x\n"
+        "  - <launched> pid=12\n"
+        "  - [pid=12][err] cannot open C:\\Users\\Tên Người\\p: access denied\n"
+        "  - [pid=12][err] second\n"
+        "  - [pid=12] <process did exit: exitCode=21, signal=null>\n"
+    )
+    text = describe_error(RuntimeError(message))
+    assert "access denied" in text
+    assert "exitCode=21" in text
+    for gone in ("Tên Người", "tennguoi", "<launching>", "second"):
+        assert gone not in text
+    long = describe_error(RuntimeError("x y\n[err] " + "dài " * 500))
+    assert len(long) <= 450
 
 
 @pytest.mark.parametrize(
