@@ -1,0 +1,115 @@
+"""Playwright browser contexts, one per locked profile."""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+from collections.abc import Awaitable, Callable, Coroutine
+from dataclasses import dataclass
+from typing import Any
+from uuid import UUID
+
+from playwright.async_api import BrowserContext, Playwright, async_playwright
+
+from fbcrawler.core.adapters.browser.profile_lock import ProfileLock
+from fbcrawler.core.config.paths import Paths
+from fbcrawler.core.domain.profiles import BrowserRef, Profile
+
+
+async def _uninterrupted[T](
+    work: Coroutine[Any, Any, T], discard: Callable[[T], Awaitable[object]] | None = None
+) -> T:
+    """Let `work` finish even if the caller is cancelled, then discard its result.
+
+    Cancelling a Playwright start or launch half way would orphan its process.
+    """
+    task = asyncio.create_task(work)
+    try:
+        return await asyncio.shield(task)
+    except asyncio.CancelledError:
+        await asyncio.wait([task])
+        if task.exception() is None and discard is not None:
+            await discard(task.result())
+        raise
+
+
+@dataclass
+class _Session:
+    context: BrowserContext
+    lock: ProfileLock
+
+
+class BrowserRuntime:
+    """Manages Playwright async browser contexts per profile."""
+
+    def __init__(self, paths: Paths) -> None:
+        self._paths = paths
+        self._driver: Playwright | None = None
+        self._sessions: dict[UUID, _Session] = {}
+        # Guards the shared driver against concurrent start and stop.
+        self._guard = asyncio.Lock()
+
+    async def open(self, profile: Profile, headed: bool = False) -> BrowserRef:
+        """Lock the profile and launch its browser context.
+
+        Raises SessionBusyError if the profile is already open anywhere.
+        """
+        lock = ProfileLock(self._paths, profile.id)
+        lock.acquire()
+        try:
+            async with self._guard:
+                context = await self._launch(profile, headed)
+                self._sessions[profile.id] = _Session(context, lock)
+        except BaseException:
+            lock.release()
+            raise
+        return BrowserRef(id=profile.id)
+
+    async def close(self, ref: BrowserRef) -> None:
+        """Close the context and free the profile, even if the browser is already gone."""
+        await _uninterrupted(self._close(ref))
+
+    def get_context(self, ref: BrowserRef) -> BrowserContext:
+        """Return the open context for the reference."""
+        session = self._sessions.get(ref.id)
+        if session is None:
+            raise LookupError(f"Không có trình duyệt đang mở cho hồ sơ {ref.id}")
+        return session.context
+
+    async def _launch(self, profile: Profile, headed: bool) -> BrowserContext:
+        profile_dir = self._paths.profiles / profile.relative_path
+        profile_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            if self._driver is None:
+                self._driver = await _uninterrupted(
+                    async_playwright().start(), lambda driver: driver.stop()
+                )
+            return await _uninterrupted(
+                self._driver.chromium.launch_persistent_context(
+                    user_data_dir=str(profile_dir), channel="chromium", headless=not headed
+                ),
+                lambda context: context.close(),
+            )
+        except BaseException:
+            await self._stop_idle_driver()
+            raise
+
+    async def _close(self, ref: BrowserRef) -> None:
+        async with self._guard:
+            session = self._sessions.pop(ref.id, None)
+            if session is None:
+                return
+            try:
+                # A crashed or user-closed browser has nothing left to close.
+                with contextlib.suppress(Exception):
+                    await session.context.close()
+                await self._stop_idle_driver()
+            finally:
+                session.lock.release()
+
+    async def _stop_idle_driver(self) -> None:
+        if self._sessions or self._driver is None:
+            return
+        driver, self._driver = self._driver, None
+        with contextlib.suppress(Exception):
+            await driver.stop()
