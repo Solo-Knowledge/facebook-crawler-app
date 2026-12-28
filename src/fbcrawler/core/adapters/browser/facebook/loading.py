@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from urllib.parse import urlsplit
 
 from playwright.async_api import Error as PlaywrightError
@@ -11,8 +11,10 @@ from playwright.async_api import Page, Request, Response
 
 from fbcrawler.core.adapters.browser.facebook.comment_parser import COMMENT_SELECTOR
 from fbcrawler.core.adapters.browser.facebook.comment_scope import SCOPE_ATTRIBUTE
-from fbcrawler.core.adapters.browser.facebook.page_helpers import ARTICLES
+from fbcrawler.core.adapters.browser.facebook.page_helpers import ARTICLES, ticks
 
+# A page that is still loading is given this many times the usual wait.
+_LOADING_WAIT_FACTOR = 4
 _STORY = '[data-ad-rendering-role="story_message"], div[data-ad-preview="message"]'
 # Loaders inside a post belong to its video or comments. An article that holds nothing yet
 # is not a post but a placeholder for the next one.
@@ -89,8 +91,28 @@ def _loads_content(request: Request) -> bool:
     return f".{host}".endswith(".facebook.com") and "graphql" in url.path
 
 
+async def ticks_until_quiet(
+    wait_ms: int, check_active: Callable[[], None], is_loading: Callable[[], Awaitable[bool]]
+) -> AsyncIterator[None]:
+    """Yield at every poll until nothing has been loading for `wait_ms`.
+
+    A page that never stops loading is given up after `_LOADING_WAIT_FACTOR` times that.
+    """
+    loop = asyncio.get_running_loop()
+    started = quiet_since = loop.time()
+    async for _ in ticks(wait_ms * (_LOADING_WAIT_FACTOR + 1), check_active):
+        yield
+        now = loop.time()
+        if await is_loading():
+            quiet_since = now
+            if now - started >= wait_ms * _LOADING_WAIT_FACTOR / 1000:
+                return
+        elif now - quiet_since >= wait_ms / 1000:
+            return
+
+
 class LoadWatch:
-    """Remembers that content failed to load, until new content has arrived after all.
+    """Knows whether content is on its way, or failed to load and has not arrived since.
 
     Other failed requests say nothing: Facebook cancels many of them.
     """
@@ -101,8 +123,28 @@ class LoadWatch:
         self._arguments = list(arguments)
         # The ids on the page at the last failure; None if nothing has failed.
         self._at_failure: asyncio.Task[set[str] | None] | None = None
+        # Unanswered requests for content with the number of the wait they were sent in.
+        self._unanswered: dict[Request, int] = {}
+        self._wait = 0
+        page.on("request", self._on_request)
+        page.on("requestfinished", self._on_end)
+        page.on("requestfailed", self._on_end)
         page.on("requestfailed", self._on_failure)
         page.on("response", self._on_response)
+
+    def begin_wait(self) -> None:
+        """Start waiting for more content, just before the page is made to load it.
+
+        Requests from before the previous wait are forgotten: some are kept open for long.
+        """
+        self._wait += 1
+        self._unanswered = {
+            request: wait for request, wait in self._unanswered.items() if wait >= self._wait - 1
+        }
+
+    async def pending(self) -> bool:
+        """Whether a request for content is still unanswered."""
+        return bool(self._unanswered)
 
     async def failed(self) -> bool:
         """Whether a load failed and nothing new has arrived since."""
@@ -116,6 +158,13 @@ class LoadWatch:
     async def _arrived(self) -> set[str] | None:
         """Return the ids that count as arrived unless they were there at the failure."""
         return await self._ids()
+
+    def _on_request(self, request: Request) -> None:
+        if _loads_content(request):
+            self._unanswered[request] = self._wait
+
+    def _on_end(self, request: Request) -> None:
+        self._unanswered.pop(request, None)
 
     def _on_failure(self, request: Request) -> None:
         if request.failure != "net::ERR_ABORTED" and _loads_content(request):

@@ -12,6 +12,7 @@ from playwright.async_api import Locator
 
 from fbcrawler.core.adapters.browser.facebook.comment_scope import count_comments
 from fbcrawler.core.adapters.browser.facebook.comment_target import KEPT_DIALOGS
+from fbcrawler.core.adapters.browser.facebook.loading import LoadWatch, ticks_until_quiet
 from fbcrawler.core.adapters.browser.facebook.page_helpers import dismiss_dialogs, ticks
 
 _BUTTONS = '[role="button"], button'
@@ -92,6 +93,7 @@ async def _left_folded(scope: Locator) -> bool:
 
 async def _click_and_wait(
     scope: Locator,
+    loads: LoadWatch,
     post_id: str,
     button: Locator,
     wait_ms: int,
@@ -100,25 +102,27 @@ async def _click_and_wait(
     """Click an expand button: "grew", "empty" if it only went away, or "stuck"."""
     before = await count_comments(scope, post_id)
     handle = await button.element_handle(timeout=1000)
+    loads.begin_wait()
     await handle.click(timeout=1500)
     # Comments may follow well after their button has gone, so the whole wait is given.
-    async for _ in ticks(wait_ms, check_active):
+    async for _ in ticks_until_quiet(wait_ms, check_active, loads.pending):
         if await count_comments(scope, post_id) > before:
             return "grew"
     return "stuck" if await handle.is_visible() else "empty"
 
 
 async def _scroll_for_more(
-    scope: Locator, post_id: str, wait_ms: int, check_active: Callable[[], None]
+    scope: Locator, loads: LoadWatch, post_id: str, wait_ms: int, check_active: Callable[[], None]
 ) -> bool:
     """Scroll to the last comment; True if that brought more of them."""
     before = await count_comments(scope, post_id)
+    loads.begin_wait()
     comments = scope.locator("[data-commentid], [role='article']")
     last = comments.last if await comments.count() else scope
     with contextlib.suppress(PlaywrightError):
         await last.evaluate(_SCROLL_JS, timeout=1000)
     # Nothing need show that more is coming, so the whole wait is given.
-    async for _ in ticks(wait_ms, check_active):
+    async for _ in ticks_until_quiet(wait_ms, check_active, loads.pending):
         if await count_comments(scope, post_id) > before:
             return True
     return False
@@ -126,6 +130,7 @@ async def _scroll_for_more(
 
 async def expand_comments(
     scope: Locator,
+    loads: LoadWatch,
     post_id: str,
     limit: int,
     wait_ms: int,
@@ -148,12 +153,14 @@ async def expand_comments(
         if button:
             result = "stuck"
             with contextlib.suppress(PlaywrightError):
-                result = await _click_and_wait(scope, post_id, button, wait_ms, check_active)
+                result = await _click_and_wait(
+                    scope, loads, post_id, button, wait_ms, check_active
+                )
             stalls = stalls + 1 if result == "stuck" else 0
             empty |= result == "empty"
         # Scrolling brings more comments, or brings up a new button, or the list has ended.
         elif not (
-            await _scroll_for_more(scope, post_id, wait_ms, check_active)
+            await _scroll_for_more(scope, loads, post_id, wait_ms, check_active)
             or await _expand_button(scope)
         ):
             break

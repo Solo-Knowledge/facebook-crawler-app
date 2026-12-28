@@ -22,7 +22,11 @@ from fbcrawler.core.adapters.browser.facebook.feed_sort import (
     RECENT_ACTIVITY,
     select_sort,
 )
-from fbcrawler.core.adapters.browser.facebook.loading import PostLoadWatch, is_feed_loading
+from fbcrawler.core.adapters.browser.facebook.loading import (
+    PostLoadWatch,
+    is_feed_loading,
+    ticks_until_quiet,
+)
 from fbcrawler.core.adapters.browser.facebook.page_helpers import (
     ARTICLES,
     Snapshot,
@@ -41,8 +45,6 @@ from fbcrawler.core.domain.time_range import classify_time
 _NEW_POSTS_MODES = ("discover", "new", "backfill")
 # A few older posts may be out of order, as a featured one is, before the lower bound is passed.
 _OLDER_IN_A_ROW = 5
-# A feed that shows a loader is given this many times the usual wait.
-_LOADING_WAIT_FACTOR = 4
 # Articles that stay empty in one scan before no more of them are waited for.
 _MAX_EMPTY_WAITS = 20
 _PARTIAL_REASONS = (
@@ -155,7 +157,7 @@ class _FeedScan:
         self._scrolls = 0
         self._has_pinned = False
         self._has_undated = False
-        # Whether the last wait ended with a loader on screen.
+        # Whether more was still loading when the last wait ended.
         self._still_loading = False
         self._empty_waits = 0
         self._unrendered = 0
@@ -339,35 +341,28 @@ class _FeedScan:
         return "POST_BUDGET" if self._delivered >= self._config.max_posts else None
 
     async def _scroll_for_more(self, baseline: Snapshot | None) -> bool | None:
-        """Scroll to the bottom and wait for more, longer while a loader is on screen.
+        """Scroll to the bottom and wait for more, longer while more is loading.
 
         False means nothing more arrived; None means that could not be observed.
         """
         self._check_active()
         self._scrolls += 1
+        self._loads.begin_wait()
         scrolled = observed = False
         with contextlib.suppress(PlaywrightError):
             await self._page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
             scrolled = True
 
-        loop = asyncio.get_running_loop()
-        started = quiet_since = loop.time()
-        end_wait = self._end_wait_ms / 1000
-        longest = end_wait * _LOADING_WAIT_FACTOR
+        async def is_loading() -> bool:
+            self._still_loading = await self._loads.pending() or await is_feed_loading(self._page)
+            return self._still_loading
+
         self._still_loading = False
-        # The feed is given the usual wait again once its loader has gone.
-        async for _ in ticks(self._end_wait_ms * (_LOADING_WAIT_FACTOR + 1), self._check_active):
+        async for _ in ticks_until_quiet(self._end_wait_ms, self._check_active, is_loading):
             now = await snapshot(self._page)
             observed |= now is not None
             if _grew(baseline, now):
                 return True
-            self._still_loading = await is_feed_loading(self._page)
-            if self._still_loading:
-                quiet_since = loop.time()
-                if quiet_since - started >= longest:
-                    break
-            elif loop.time() - quiet_since >= end_wait:
-                break
         return False if scrolled and observed else None
 
     async def _wait_for(self, ready: Callable[[Snapshot | None], bool]) -> bool:
@@ -433,7 +428,7 @@ async def scan_feed(
     """Scan the group feed at `url`, handing each wanted post to `on_post`.
 
     `check_active` raises to cancel the scan. `end_wait_ms` is how long the feed may stay
-    unchanged before it counts as exhausted; a feed that shows a loader gets longer.
+    unchanged before it counts as exhausted; a feed that is loading more gets longer.
     """
     check = check_active or (lambda: None)
     check()

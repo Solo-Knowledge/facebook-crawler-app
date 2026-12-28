@@ -88,8 +88,9 @@ async def _read_comments(
     verified = await select_all_comments(scope, check_active)
     await settle(scope, post_id, wait_ms, check_active)
     stop_reason = await expand_comments(
-        scope, post_id, limit, wait_ms, check_active, close_dialogs=close_dialogs
+        scope, loads, post_id, limit, wait_ms, check_active, close_dialogs=close_dialogs
     )
+    still_loading = await loads.pending()
     # A scope that left the page would read as a post without comments.
     if not await scope.count():
         raise _Unreadable("PAGE_STATE_UNREADABLE")
@@ -108,6 +109,8 @@ async def _read_comments(
 
     if stop_reason in ("EXHAUSTED", "EXPANSION_EMPTY") and await loads.failed():
         stop_reason = "COMMENTS_LOAD_FAILED"
+    elif stop_reason in ("EXHAUSTED", "EXPANSION_EMPTY") and still_loading:
+        stop_reason = "COMMENTS_STILL_LOADING"
     elif stop_reason == "EXHAUSTED":
         if foreign:
             stop_reason = "FOREIGN_COMMENTS"
