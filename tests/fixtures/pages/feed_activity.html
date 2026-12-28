@@ -62,6 +62,9 @@
     }
     function setFeedMode(mode) {
       document.getElementById('current-feed-mode').textContent = mode;
+      // Facebook renders the posts again in the new order.
+      var posts = document.getElementById('feed-posts');
+      posts.innerHTML = posts.innerHTML;
       document.getElementById('feed-menu').style.display = 'none';
       document.getElementById('feed-mode-btn').setAttribute('aria-expanded', 'false');
     }

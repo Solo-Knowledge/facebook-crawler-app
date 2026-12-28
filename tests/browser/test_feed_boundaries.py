@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from datetime import UTC, datetime
 
 import pytest
@@ -215,6 +216,7 @@ async def test_slow_feed_is_not_reported_as_exhausted(context: BrowserContext) -
     done = await scan(context, html, end_wait_ms=5000)
 
     assert done.ids == [1, 2]
+    assert done.result == ("COMPLETE", "EXHAUSTED")
 
 
 async def test_initially_slow_feed_is_waited_for(context: BrowserContext) -> None:
@@ -320,3 +322,157 @@ async def test_caller_errors_are_not_swallowed(context: BrowserContext) -> None:
     with pytest.raises(Error, match="from the caller"):
         await feed.scan_feed(context, config(), on_post, GROUP_URL, end_wait_ms=300)
     assert context.pages == []
+
+
+def reloading_page(on_sort: str, *, header: str | None = None) -> str:
+    """A feed in the wrong order until `on_sort` reacts to the chosen one."""
+    return feed_page(
+        [post(1)],
+        header=header or switcher("Phù hợp nhất", SORTS),
+        script=f"window.onSort = () => {{ {on_sort} }};",
+    )
+
+
+async def test_reload_later_than_the_wait_is_not_verified(context: BrowserContext) -> None:
+    html = reloading_page(f"setTimeout(() => feed.innerHTML = {js(post(2))}, 2500)")
+
+    done = await scan(context, html, end_wait_ms=1000)
+
+    assert done.outcome.observation.content_outcome == "UNVERIFIED"
+    assert done.outcome.observation.evidence["feed_mode_verified"] is False
+
+
+async def test_post_added_to_the_old_order_is_not_a_reload(context: BrowserContext) -> None:
+    html = reloading_page(
+        f"setTimeout(() => append({js(post(2))}), 100);"
+        f"setTimeout(() => feed.innerHTML = {js(post(3))}, 2500);"
+    )
+
+    done = await scan(context, html, end_wait_ms=5000)
+
+    assert done.ids == [3]
+    assert done.result == ("COMPLETE", "EXHAUSTED")
+
+
+async def test_unrelated_menu_button_does_not_verify_the_sort(context: BrowserContext) -> None:
+    other = js('<button aria-haspopup="menu">Tùy chọn</button>')
+    html = reloading_page(
+        "document.getElementById('feed-filter').remove();"
+        f"document.body.insertAdjacentHTML('afterbegin', {other});"
+        f"feed.innerHTML = {js(post(2))};"
+    )
+
+    done = await scan(context, html)
+
+    assert done.result == ("UNVERIFIED", "EXHAUSTED")
+
+
+@pytest.mark.parametrize("label", ["3 bài viết mới", "3 new posts"])
+async def test_button_counting_new_posts_is_not_the_sort(
+    context: BrowserContext, label: str
+) -> None:
+    header = f'<button aria-haspopup="menu">{label}</button>'
+
+    done = await scan(context, feed_page([post(1)], header=header))
+
+    assert done.result == ("UNVERIFIED", "EXHAUSTED")
+
+
+@pytest.mark.parametrize("label", ["Sắp xếp theo: Bài viết mới", "Sort by New posts"])
+async def test_switcher_label_may_carry_a_sort_prefix(context: BrowserContext, label: str) -> None:
+    done = await scan(context, feed_page([post(1)], header=switcher(label)))
+
+    assert done.result == ("COMPLETE", "EXHAUSTED")
+
+
+@pytest.mark.parametrize(
+    ("header", "raise_after"),
+    [("", 1.0), (switcher("Phù hợp nhất", SORTS), 1.5)],
+    ids=["looking-for-switcher", "waiting-for-reload"],
+)
+async def test_cancellation_interrupts_sort_selection(
+    context: BrowserContext, header: str, raise_after: float
+) -> None:
+    await serve(context, GROUP_URL, feed_page([post(1)], header=header))
+    started = time.monotonic()
+
+    def check_active() -> None:
+        if time.monotonic() - started > raise_after:
+            raise RuntimeError("cancelled")
+
+    async def on_post(_: PostDraft, __: Observation) -> None:
+        pass
+
+    with pytest.raises(RuntimeError, match="cancelled"):
+        await feed.scan_feed(
+            context, config(), on_post, GROUP_URL, check_active, end_wait_ms=10_000
+        )
+    assert time.monotonic() - started < raise_after + 1.2
+    assert context.pages == []
+
+
+async def test_post_skipped_by_a_removed_node_is_read_before_exhaustion(
+    context: BrowserContext,
+) -> None:
+    await serve(context, GROUP_URL, feed_page([post(1), post(2), post(3)]))
+    delivered: list[str] = []
+
+    async def on_post(draft: PostDraft, _: Observation) -> None:
+        delivered.append(draft.external_id)
+        if draft.external_id == "1":
+            await context.pages[0].evaluate("document.querySelector('[role=article]').remove()")
+
+    outcome = await feed.scan_feed(context, config(), on_post, GROUP_URL, end_wait_ms=300)
+
+    assert sorted(delivered) == ["1", "2", "3"]
+    assert outcome.stop_reason == "EXHAUSTED"
+
+
+def unparsed(text: str, extra: str = "") -> str:
+    """An article with a story but no permalink, as ads are."""
+    return (
+        f'<div role="article"><div data-ad-rendering-role="story_message">{text}</div>'
+        f"{extra}</div>"
+    )
+
+
+COMMENT = (
+    '<div role="article" aria-label="Bình luận của ai đó">'
+    '<div data-ad-rendering-role="story_message">bình luận giả</div></div>'
+)
+
+
+async def test_unreadable_posts_are_counted_once_and_do_not_block_complete(
+    context: BrowserContext,
+) -> None:
+    readable = post(1).removesuffix("</div>") + COMMENT + "</div>"
+    later = js(f'<a href="{GROUP_URL}posts/2/">{IN_RANGE}</a>')
+    html = feed_page(
+        [readable, unparsed("quảng cáo một", COMMENT), unparsed("tải chậm")],
+        script=on_first_scroll(
+            f"feed.lastElementChild.insertAdjacentHTML('beforeend', {later});append({js(post(3))})"
+        ),
+    )
+
+    done = await scan(context, html)
+
+    assert done.ids == [1, 3, 2] or done.ids == [1, 2, 3]
+    assert done.outcome.observation.evidence["unreadable_posts"] == 1
+    assert done.result == ("COMPLETE", "EXHAUSTED")
+
+
+@pytest.mark.parametrize(
+    "sabotage",
+    [
+        "window.scrollTo = () => { throw new Error('no scroll'); };",
+        "document.querySelectorAll = () => { throw new Error('no snapshot'); };",
+    ],
+    ids=["scroll", "snapshot"],
+)
+async def test_no_evidence_of_the_end_is_not_exhaustion(
+    context: BrowserContext, sabotage: str
+) -> None:
+    done = await scan(context, feed_page([post(1)], script=sabotage))
+
+    assert done.result == ("FAILED", "PAGE_STATE_UNREADABLE")
+    assert done.ids == [1]

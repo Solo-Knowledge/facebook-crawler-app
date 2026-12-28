@@ -137,15 +137,22 @@ def parse_time(
     if vn_date_match:
         day = int(vn_date_match.group(1))
         month = int(vn_date_match.group(2))
-        year = int(vn_date_match.group(3)) if vn_date_match.group(3) else ref.astimezone(tz).year
+        year = int(vn_date_match.group(3)) if vn_date_match.group(3) else None
         hour = int(vn_date_match.group(4)) if vn_date_match.group(4) else 0
         minute = int(vn_date_match.group(5)) if vn_date_match.group(5) else 0
-        try:
-            dt = datetime(year, month, day, hour, minute, tzinfo=tz)
-            confidence = "HIGH" if vn_date_match.group(3) else "MEDIUM"
+        # A date written without a year is the last such date: this year's, unless that is
+        # still to come, in which case last year's. A day of slack covers clock differences.
+        this_year = ref.astimezone(tz).year
+        years = (year,) if year is not None else (this_year, this_year - 1)
+        for candidate in years:
+            try:
+                dt = datetime(candidate, month, day, hour, minute, tzinfo=tz)
+            except ValueError:
+                continue
+            if year is None and dt > ref + timedelta(days=1):
+                continue
+            confidence = "HIGH" if year is not None else "MEDIUM"
             return ParsedTime(dt.astimezone(UTC), confidence, f"date parsed: {text}")
-        except ValueError:
-            pass
 
     return ParsedTime(None, "UNKNOWN", f"unrecognized format: {text[:60]}")
 

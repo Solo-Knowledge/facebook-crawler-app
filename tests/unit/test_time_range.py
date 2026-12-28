@@ -5,7 +5,11 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from zoneinfo import ZoneInfo
 
+import pytest
+
 from fbcrawler.core.domain.time_range import ParsedTime, classify_time, parse_time
+
+UTC_ZONE = ZoneInfo("UTC")
 
 
 def test_parse_time_iso_utc() -> None:
@@ -149,3 +153,29 @@ def test_classify_time_unbounded_endpoints() -> None:
     # upper=None (unbounded future)
     assert classify_time(datetime(2026, 10, 2, 0, 0, 0, tzinfo=UTC), lower, None) == "include"
     assert classify_time(datetime(2026, 9, 1, 0, 0, 0, tzinfo=UTC), lower, None) == "below"
+
+
+@pytest.mark.parametrize(
+    ("raw", "now", "expected"),
+    [
+        ("24 tháng 12", datetime(2027, 1, 5), datetime(2026, 12, 24)),
+        ("6 tháng 1", datetime(2027, 1, 5, 12), datetime(2027, 1, 6)),
+        ("7 tháng 1", datetime(2027, 1, 5, 12), datetime(2026, 1, 7)),
+        ("29 tháng 2", datetime(2029, 1, 5), datetime(2028, 2, 29)),
+        ("29 tháng 2", datetime(2028, 3, 1), datetime(2028, 2, 29)),
+        ("24 tháng 12, 2027", datetime(2027, 1, 5), datetime(2027, 12, 24)),
+    ],
+)
+def test_parse_time_year_less_date_is_not_in_the_future(
+    raw: str, now: datetime, expected: datetime
+) -> None:
+    result = parse_time(raw, now.replace(tzinfo=UTC), UTC_ZONE)
+
+    assert result.instant == expected.replace(tzinfo=UTC)
+
+
+@pytest.mark.parametrize("now", [datetime(2027, 1, 5), datetime(2028, 1, 5)])
+def test_parse_time_leap_day_without_a_recent_year_is_unknown(now: datetime) -> None:
+    result = parse_time("29 tháng 2", now.replace(tzinfo=UTC), UTC_ZONE)
+
+    assert result.confidence == "UNKNOWN"
