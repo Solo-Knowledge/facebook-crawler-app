@@ -476,3 +476,140 @@ async def test_no_evidence_of_the_end_is_not_exhaustion(
 
     assert done.result == ("FAILED", "PAGE_STATE_UNREADABLE")
     assert done.ids == [1]
+
+
+@pytest.mark.parametrize(
+    "also",
+    ["", f"append({js(post(4))});"],
+    ids=["removal", "removal-and-append"],
+)
+async def test_one_old_post_leaving_is_not_a_reload(context: BrowserContext, also: str) -> None:
+    html = feed_page(
+        [post(1), post(2), post(3, OLDER)],
+        header=switcher("Phù hợp nhất", SORTS),
+        script=(
+            "window.onSort = () => {"
+            f"setTimeout(() => {{ feed.firstElementChild.remove(); {also} }}, 100);"
+            f"setTimeout(() => feed.innerHTML = {js(post(5) + post(6))}, 2500);"
+            "};"
+        ),
+    )
+
+    done = await scan(context, html, config("discover"), end_wait_ms=5000)
+
+    assert done.ids == [5, 6]
+    assert done.result == ("COMPLETE", "EXHAUSTED")
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        f"feed.insertAdjacentHTML('afterbegin', {js(post(9))})",
+        "feed.append(feed.firstElementChild)",
+    ],
+    ids=["new-post-on-top", "reordered"],
+)
+async def test_change_of_order_is_a_reload(context: BrowserContext, change: str) -> None:
+    html = feed_page(
+        [post(1), post(2)],
+        header=switcher("Phù hợp nhất", SORTS),
+        script=f"window.onSort = () => {{ {change} }};",
+    )
+
+    done = await scan(context, html)
+
+    assert done.result == ("COMPLETE", "EXHAUSTED")
+
+
+SKELETON = '<div role="article" style="height: 40px">...</div>'
+
+
+@pytest.mark.parametrize(
+    "change",
+    [f"feed.innerHTML = {js(SKELETON)}", f"append({js(post(1))})"],
+    ids=["other-skeletons", "posts-beside-skeletons"],
+)
+async def test_skeletons_need_real_posts_in_their_place(
+    context: BrowserContext, change: str
+) -> None:
+    html = feed_page(
+        [SKELETON],
+        header=switcher("Phù hợp nhất", SORTS),
+        script=f"window.onSort = () => {{ {change} }};",
+    )
+
+    done = await scan(context, html)
+
+    assert done.outcome.observation.evidence["feed_mode_verified"] is False
+
+
+async def test_skeletons_replaced_by_posts_are_a_reload(context: BrowserContext) -> None:
+    html = feed_page(
+        [SKELETON],
+        header=switcher("Phù hợp nhất", SORTS),
+        script=f"window.onSort = () => {{ feed.innerHTML = {js(post(1))} }};",
+    )
+
+    done = await scan(context, html)
+
+    assert done.result == ("COMPLETE", "EXHAUSTED")
+
+
+async def scan_removing_first_node(
+    context: BrowserContext, posts: list[str], crawl: CrawlConfig
+) -> tuple[list[int], ScanOutcome]:
+    """Scan while the first article leaves the page as the first post is handled."""
+    await serve(context, GROUP_URL, feed_page(posts))
+    delivered: list[int] = []
+
+    async def on_post(draft: PostDraft, _: Observation) -> None:
+        delivered.append(int(draft.external_id))
+        if draft.external_id == "1":
+            await context.pages[0].evaluate("document.querySelector('[role=article]').remove()")
+
+    outcome = await feed.scan_feed(context, crawl, on_post, GROUP_URL, end_wait_ms=300)
+    assert outcome.posts_seen == len(delivered)
+    return delivered, outcome
+
+
+async def test_discover_reads_skipped_posts_before_stopping(context: BrowserContext) -> None:
+    posts = [post(1), post(2), post(3), post(4, OLDER), post(5)]
+
+    delivered, outcome = await scan_removing_first_node(context, posts, config("discover"))
+
+    assert sorted(delivered) == [1, 2, 3]
+    assert outcome.stop_reason == "TIME_LOWER_BOUND"
+    assert outcome.observation.content_outcome == "COMPLETE"
+
+
+async def test_backfill_reads_skipped_posts_before_stopping(context: BrowserContext) -> None:
+    posts = [post(1), post(2)] + [post(i, OLDER) for i in range(3, 9)] + [post(9)]
+
+    delivered, outcome = await scan_removing_first_node(context, posts, config())
+
+    assert sorted(delivered) == [1, 2]
+    assert outcome.stop_reason == "TIME_LOWER_BOUND"
+
+
+async def test_post_budget_also_bounds_the_reread_before_stopping(
+    context: BrowserContext,
+) -> None:
+    posts = [post(1), post(2), post(3), post(4, OLDER)]
+
+    delivered, outcome = await scan_removing_first_node(
+        context, posts, config("discover", max_posts=2)
+    )
+
+    assert len(delivered) == 2
+    assert outcome.stop_reason == "POST_BUDGET"
+
+
+async def test_delivered_post_is_never_counted_as_unreadable(context: BrowserContext) -> None:
+    await serve(context, GROUP_URL, feed_page([post(1)]))
+
+    async def on_post(_: PostDraft, __: Observation) -> None:
+        await context.pages[0].evaluate("document.querySelector('[role=article] a').remove()")
+
+    outcome = await feed.scan_feed(context, config(), on_post, GROUP_URL, end_wait_ms=300)
+
+    assert outcome.observation.evidence["unreadable_posts"] == 0

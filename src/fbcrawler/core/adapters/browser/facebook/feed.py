@@ -77,12 +77,15 @@ _SNAPSHOT_JS = """selector => {
         .map(a => /(?:(?:posts|permalink)\\/|story_fbid=)(\\d+)/.exec(a.getAttribute('href')))
         .filter(Boolean)
         .map(match => match[1]));
-    return {ids, articles: articles.length, height: document.body.scrollHeight};
+    const stories = articles.filter(article => article.querySelector(
+        '[data-ad-rendering-role="story_message"], div[data-ad-preview="message"]')).length;
+    return {ids, stories, articles: articles.length, height: document.body.scrollHeight};
 }"""
 
 
 class _Snapshot(TypedDict):
     ids: list[str]
+    stories: int
     articles: int
     height: int
 
@@ -181,10 +184,11 @@ async def _switcher_shows(
     return False
 
 
-def _only_added_to(old: list[str], new: list[str]) -> bool:
-    """Whether every old id is still there, in the same order."""
-    remaining = iter(new)
-    return all(post_id in remaining for post_id in dict.fromkeys(old))
+def _reordered(old: list[str], new: list[str]) -> bool:
+    """Whether the new ids cannot be the old order with posts removed or added at the end."""
+    before, after = dict.fromkeys(old), dict.fromkeys(new)
+    survivors = [post_id for post_id in before if post_id in after]
+    return bool(after) and (not survivors or list(after)[: len(survivors)] != survivors)
 
 
 async def _wait_for_reload(
@@ -194,19 +198,21 @@ async def _wait_for_reload(
     timeout_ms: int,
     check_active: Callable[[], None],
 ) -> bool:
-    """Wait for the posts of the previous order to be replaced; adding to them is not enough."""
-    replaced = False
+    """Wait for proof that the posts on screen are those of the new order."""
     async for _ in _ticks(timeout_ms, check_active):
         now = await _snapshot(page)
-        if now is None:
+        if now is None or not now["articles"]:
             continue
+        detached = False
         with contextlib.suppress(PlaywrightError):
-            replaced = replaced or await page.evaluate(_ALL_DETACHED_JS, old_nodes)
-        if old_ids and now["ids"]:
-            replaced = replaced or not _only_added_to(old_ids, now["ids"])
-        if replaced and now["articles"]:
-            break
-    return replaced
+            detached = await page.evaluate(_ALL_DETACHED_JS, old_nodes)
+        if old_ids:
+            if detached or _reordered(old_ids, now["ids"]):
+                return True
+        # Only placeholders were on screen: real posts have to have taken their place.
+        elif detached and (now["ids"] or now["stories"]):
+            return True
+    return False
 
 
 async def _select_sort(
@@ -279,7 +285,8 @@ class _FeedScan:
         self._verified = False
         # Every post evaluated, delivered or not, so that a re-read never counts twice.
         self._seen: set[str] = set()
-        # Stories of articles that could not be parsed; kept in memory only.
+        # Stories of articles that could and could not be parsed; kept in memory only.
+        self._readable: set[str] = set()
         self._unreadable: set[str] = set()
         self._older_in_a_row = 0
         self._delivered = 0
@@ -343,32 +350,67 @@ class _FeedScan:
 
     async def _read_posts(self) -> str | None:
         """Evaluate the posts on screen; return a stop reason once one is reached."""
-        articles: list[Locator] = []
-        with contextlib.suppress(PlaywrightError):
-            articles = await self._page.locator(_ARTICLES).all()
-        for article in articles:
-            self._check_active()
-            read = await _read_article(self._page, article)
-            story = await _story_of_unreadable(article)
-            if read is None:
-                if story is not None:
-                    self._unreadable.add(story)
+        for index, article in enumerate(await self._articles()):
+            read = await self._read(article)
+            if read is None or read[0].external_id in self._seen:
                 continue
-            if story is not None:
-                self._unreadable.discard(story)
-            if read[0].external_id in self._seen:
-                continue
-            if stop_reason := await self._evaluate(*read):
+            stop_reason = await self._evaluate(*read)
+            if stop_reason == "TIME_LOWER_BOUND":
+                return await self._read_skipped(read[0].external_id, index) or stop_reason
+            if stop_reason:
                 return stop_reason
         return None
 
-    async def _evaluate(self, post: PostDraft, pinned: bool) -> str | None:
-        """Deliver the post if it is wanted and apply the stop rules to it."""
+    async def _read_skipped(self, stopper: str, index: int) -> str | None:
+        """Deliver wanted posts above the stopping one that the pass above missed.
+
+        Nodes that moved and passing read errors can hide them. No stop rule applies here.
+        `index` bounds the reading in case the stopping post has left the page.
+        """
+        known = -1
+        # Delivering can move nodes again, so read until nothing new turns up.
+        while known != len(self._seen):
+            known = len(self._seen)
+            for article in (await self._articles())[: index + 1]:
+                read = await self._read(article)
+                if read is None:
+                    continue
+                post, pinned = read
+                if post.external_id == stopper:
+                    break
+                if post.external_id in self._seen:
+                    continue
+                if stop_reason := await self._deliver(post, pinned, self._note(post, pinned)):
+                    return stop_reason
+        return None
+
+    async def _articles(self) -> list[Locator]:
+        with contextlib.suppress(PlaywrightError):
+            return await self._page.locator(_ARTICLES).all()
+        return []
+
+    async def _read(self, article: Locator) -> tuple[PostDraft, bool] | None:
+        """Read one article, keeping track of those that cannot be parsed."""
+        self._check_active()
+        read = await _read_article(self._page, article)
+        if read is None:
+            story = await _story_of_unreadable(article)
+            if story is not None:
+                self._unreadable.add(story)
+        elif read[0].content:
+            self._readable.add(read[0].content)
+        return read
+
+    def _note(self, post: PostDraft, pinned: bool) -> str:
+        """Record an evaluated post and return where it stands against the time bounds."""
         self._seen.add(post.external_id)
         self._has_pinned |= pinned
         self._has_undated |= post.published_at is None
-        age = classify_time(post.published_at, self._config.lower, self._config.upper)
+        return classify_time(post.published_at, self._config.lower, self._config.upper)
 
+    async def _evaluate(self, post: PostDraft, pinned: bool) -> str | None:
+        """Apply the stop rules to the post and deliver it if it is wanted."""
+        age = self._note(post, pinned)
         # A pinned post sits out of order, so it says nothing about where the feed is.
         if self._new_posts_order and not pinned:
             self._older_in_a_row = self._older_in_a_row + 1 if age == "below" else 0
@@ -376,7 +418,14 @@ class _FeedScan:
                 return "TIME_LOWER_BOUND"
         if self._older_in_a_row >= _BACKFILL_OLDER_IN_A_ROW:
             return "TIME_LOWER_BOUND"
-        if age == "above" or (age == "below" and self._config.mode == "backfill"):
+        return await self._deliver(post, pinned, age)
+
+    async def _deliver(self, post: PostDraft, pinned: bool, age: str) -> str | None:
+        """Hand the post to the caller if it is wanted; report a spent budget."""
+        older_is_unwanted = self._config.mode == "backfill" or (
+            self._new_posts_order and not pinned
+        )
+        if age == "above" or (age == "below" and older_is_unwanted):
             return None
 
         self._delivered += 1
@@ -440,7 +489,7 @@ class _FeedScan:
                 "posts_found": self._delivered,
                 "has_pinned_posts": self._has_pinned,
                 "has_unknown_timestamps": self._has_undated,
-                "unreadable_posts": len(self._unreadable),
+                "unreadable_posts": len(self._unreadable - self._readable),
             },
         )
         return ScanOutcome(
