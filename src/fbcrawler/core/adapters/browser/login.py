@@ -13,6 +13,7 @@ from fbcrawler.core.adapters.browser.page_state import (
     detect_page_state,
     is_facebook_url,
     session_account_id,
+    state_from_url,
 )
 from fbcrawler.core.domain.page_state import PageState
 
@@ -38,8 +39,21 @@ async def _is_alive(context: BrowserContext) -> bool:
 
 async def _signed_in(context: BrowserContext) -> bool:
     """Whether some Facebook tab is usable and none is at a checkpoint."""
-    states = [await detect_page_state(page) for page in context.pages if is_facebook_url(page.url)]
-    return PageState.OK in states and PageState.CHALLENGED not in states
+    usable = False
+    for page in context.pages:
+        if not is_facebook_url(page.url):
+            continue
+        # The URL blocks even a tab that can no longer be read.
+        if state_from_url(page.url) is PageState.CHALLENGED:
+            return False
+        try:
+            state = await detect_page_state(page)
+        except Error:
+            continue  # crashed, navigating or closing: judge the other tabs
+        if state is PageState.CHALLENGED:
+            return False
+        usable = usable or state is PageState.OK
+    return usable
 
 
 async def _watch(context: BrowserContext, poll_seconds: float) -> LoginResult:
@@ -56,7 +70,7 @@ async def _watch(context: BrowserContext, poll_seconds: float) -> LoginResult:
             if account_id is not None and await _signed_in(context):
                 return LoginResult("READY", account_id)
         except Error:
-            # A tab may be navigating or closing; a dead browser ends the wait.
+            # A dead browser ends the wait.
             if not await _is_alive(context):
                 return _CLOSED
         await asyncio.sleep(poll_seconds)

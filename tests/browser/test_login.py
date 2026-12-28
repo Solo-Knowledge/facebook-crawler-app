@@ -8,11 +8,13 @@ from pathlib import Path
 from uuid import uuid4
 
 import pytest
-from playwright.async_api import BrowserContext, Error, Request, Route
+from playwright.async_api import BrowserContext, Error, Page, Request, Route
 
 from fbcrawler.core.adapters.browser.login import LoginResult, interactive_login
+from fbcrawler.core.adapters.browser.page_state import detect_page_state
 from fbcrawler.core.adapters.browser.runtime import BrowserRuntime
 from fbcrawler.core.config.paths import Paths
+from fbcrawler.core.domain.page_state import PageState
 from fbcrawler.core.domain.profiles import Profile
 from tests.support.facebook import ACCOUNT_ID, serve, stalled
 
@@ -148,15 +150,49 @@ async def test_signing_in_on_a_second_tab(context: BrowserContext) -> None:
     assert await task == LoginResult("READY", ACCOUNT_ID)
 
 
+async def open_two_tabs(context: BrowserContext, first: str, second: str) -> None:
+    """Load both tabs before the watcher starts, so its first poll sees them."""
+    await context.pages[0].goto(first)
+    await (await context.new_page()).goto(second)
+
+
+def break_tab(monkeypatch: pytest.MonkeyPatch, url: str) -> None:
+    """Make reading any tab at `url` fail as a crashed or navigating tab does."""
+
+    async def detect(page: Page) -> PageState:
+        if page.url == url:
+            raise Error("Target crashed")
+        return await detect_page_state(page)
+
+    monkeypatch.setattr("fbcrawler.core.adapters.browser.login.detect_page_state", detect)
+
+
 @pytest.mark.parametrize("other", [LOGIN_FORM, FEED])
 async def test_checkpoint_tab_blocks_ready(context: BrowserContext, other: str) -> None:
     await serve(context, HOME, other)
     await serve(context, CHECKPOINT, FEED)
-    task = start_login(context, timeout=2)
-    await asyncio.sleep(0)
-    second = await context.new_page()
-    await second.goto(CHECKPOINT)
-    assert await task == LoginResult("TIMED_OUT")
+    await open_two_tabs(context, HOME, CHECKPOINT)
+    assert await start_login(context, timeout=1) == LoginResult("TIMED_OUT")
+
+
+async def test_broken_tab_is_skipped(
+    context: BrowserContext, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await serve(context, HOME + "broken", FEED)
+    await serve(context, HOME, FEED)
+    await open_two_tabs(context, HOME + "broken", HOME)
+    break_tab(monkeypatch, HOME + "broken")
+    assert await start_login(context, timeout=5) == LoginResult("READY", ACCOUNT_ID)
+
+
+async def test_broken_checkpoint_tab_still_blocks_ready(
+    context: BrowserContext, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await serve(context, CHECKPOINT, FEED)
+    await serve(context, HOME, FEED)
+    await open_two_tabs(context, CHECKPOINT, HOME)
+    break_tab(monkeypatch, CHECKPOINT)
+    assert await start_login(context, timeout=1) == LoginResult("TIMED_OUT")
 
 
 @pytest.mark.parametrize("delay", [0.0, 0.01, 0.05, 0.2])

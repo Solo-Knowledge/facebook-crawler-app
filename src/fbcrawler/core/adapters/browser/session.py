@@ -31,9 +31,9 @@ async def check_session(context: BrowserContext) -> SessionCheck:
         response = await page.goto(
             FACEBOOK_URL, wait_until="domcontentloaded", timeout=NAVIGATION_TIMEOUT_MS
         )
-        # A checkpoint or login URL is conclusive even when served with an error status.
+        # A challenge is conclusive even when served with an error status.
         state = state_from_url(page.url)
-        if state is None:
+        if state is not PageState.CHALLENGED:
             if response is not None and response.status >= 400:
                 return _unreachable()
             state = await detect_page_state(page)

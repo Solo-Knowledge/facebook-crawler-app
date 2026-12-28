@@ -92,15 +92,29 @@ async def test_client_error_is_unreachable(
     assert (await check_session(context)).status == "UNREACHABLE"
 
 
-@pytest.mark.parametrize(
-    ("path", "expected"), [("checkpoint/1/", "CHALLENGED"), ("login/", "LOGIN_REQUIRED")]
-)
-async def test_url_state_wins_over_error_status(
-    context: BrowserContext, monkeypatch: pytest.MonkeyPatch, path: str, expected: str
+async def test_checkpoint_url_wins_over_error_status(
+    context: BrowserContext, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     await respond(context, 403, FEED)
-    open_instead_of_home(monkeypatch, HOME + path)
-    assert (await check_session(context)).status == expected
+    open_instead_of_home(monkeypatch, HOME + "checkpoint/1/")
+    assert (await check_session(context)).status == "CHALLENGED"
+
+
+@pytest.mark.parametrize("status", [403, 429, 500])
+async def test_login_url_with_error_status_is_unreachable(
+    context: BrowserContext, monkeypatch: pytest.MonkeyPatch, status: int
+) -> None:
+    await respond(context, status, FEED)
+    open_instead_of_home(monkeypatch, HOME + "login/")
+    assert (await check_session(context)).status == "UNREACHABLE"
+
+
+async def test_login_url_is_login_required(
+    context: BrowserContext, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await serve(context, HOME + "login/", FEED)
+    open_instead_of_home(monkeypatch, HOME + "login/")
+    assert (await check_session(context)).status == "LOGIN_REQUIRED"
 
 
 async def test_timeout_is_unreachable(
