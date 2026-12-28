@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Feed Recent Activity Fixture</title>
+  <style>
+    body { min-height: 1200px; }
+    .feed-container { max-width: 600px; margin: 0 auto; }
+    .post-card { border: 1px solid #ccc; margin: 20px 0; padding: 15px; }
+  </style>
+</head>
+<body>
+  <div class="feed-container">
+    <!-- Feed Mode Switcher (English) -->
+    <div id="feed-filter" role="region" aria-label="Sort posts">
+      <button id="feed-mode-btn" role="button" aria-haspopup="menu" aria-expanded="false" onclick="toggleFeedMenu()">
+        <span id="current-feed-mode">Most relevant</span>
+      </button>
+      <div id="feed-menu" role="menu" style="display:none;">
+        <div role="menuitem" tabindex="0" onclick="setFeedMode('Recent activity')">Recent activity</div>
+        <div role="menuitem" tabindex="0" onclick="setFeedMode('New posts')">New posts</div>
+        <div role="menuitem" tabindex="0" onclick="setFeedMode('Most relevant')">Most relevant</div>
+      </div>
+    </div>
+
+    <!-- Feed Content -->
+    <div id="feed-posts" role="feed">
+      <!-- Post 201: Old post with recent comment activity -->
+      <div id="post-201" role="article" class="post-card" aria-label="Post by Activity User Alpha">
+        <div data-ad-rendering-role="profile_name">
+          <a href="https://www.facebook.com/groups/activitygroup/user/900000021">
+            <strong>Activity User Alpha</strong>
+          </a>
+        </div>
+        <a href="https://www.facebook.com/groups/activitygroup/posts/2000000000001/">2 ngày</a>
+        <div data-ad-rendering-role="story_message">
+          First activity post, older creation date but recently active.
+        </div>
+      </div>
+
+      <!-- Post 202: 5 hours ago -->
+      <div id="post-202" role="article" class="post-card" aria-label="Post by Activity User Beta">
+        <div data-ad-rendering-role="profile_name">
+          <a href="https://www.facebook.com/groups/activitygroup/user/900000022">
+            <strong>Activity User Beta</strong>
+          </a>
+        </div>
+        <a href="https://www.facebook.com/groups/activitygroup/posts/2000000000002/">5 giờ trước</a>
+        <div data-ad-rendering-role="story_message">
+          Second activity post.
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    function toggleFeedMenu() {
+      var m = document.getElementById('feed-menu');
+      m.style.display = m.style.display === 'none' ? 'block' : 'none';
+      var btn = document.getElementById('feed-mode-btn');
+      btn.setAttribute('aria-expanded', m.style.display === 'block' ? 'true' : 'false');
+    }
+    function setFeedMode(mode) {
+      document.getElementById('current-feed-mode').textContent = mode;
+      document.getElementById('feed-menu').style.display = 'none';
+      document.getElementById('feed-mode-btn').setAttribute('aria-expanded', 'false');
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,5 @@
+# Netscape HTTP Cookie File
+# Second distinct account
+#HttpOnly_.facebook.com	TRUE	/	TRUE	9999999999	c_user	100064987654321
+#HttpOnly_.facebook.com	TRUE	/	TRUE	9999999999	xs	AnotherSecretXsValue
+.facebook.com	TRUE	/	FALSE	9999999999	datr	AnotherDatrValue

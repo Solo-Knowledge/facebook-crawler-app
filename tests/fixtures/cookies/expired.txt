@@ -1,0 +1,4 @@
+# Netscape HTTP Cookie File
+# All cookies below are expired.
+.facebook.com	TRUE	/	FALSE	1000000000	old_cookie	stale_value
+.facebook.com	TRUE	/	FALSE	1	very_old	expired

@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <title>Comments Dialog Fixture</title>
+</head>
+<body>
+  <div id="comments-container" role="dialog" aria-label="Bình luận trên bài viết">
+    <ul>
+      <!-- Root Comment 101 -->
+      <li id="li-101">
+        <div id="c101" role="article" data-commentid="101" aria-label="Bình luận của Le Thi C">
+          <strong>
+            <a href="https://www.facebook.com/profile.php?id=800000001&__tn__=R">Le Thi C</a>
+          </strong>
+          <div dir="auto">Root comment text here. Mentioning <a href="https://www.facebook.com/groups/pythonvietnam/user/900000001">Nguyen Van A</a> for visibility.</div>
+          <a href="https://www.facebook.com/groups/pythonvietnam/posts/1000000000001/?comment_id=101" aria-label="1 giờ trước">
+            1 giờ trước
+          </a>
+          <button role="button" aria-label="Xem thêm" onclick="this.previousElementSibling.textContent += ' Additional expanded comment text.'; this.remove();">
+            Xem thêm
+          </button>
+        </div>
+
+        <!-- Nested Reply 102 under 101 -->
+        <ul>
+          <li id="li-102">
+            <div id="c102" role="article" data-commentid="102" aria-label="Bình luận của Nguyen Van A">
+              <strong>
+                <a href="https://www.facebook.com/groups/pythonvietnam/user/900000001">Nguyen Van A</a>
+              </strong>
+              <div dir="auto">Reply to Le Thi C with photo attachment.</div>
+              <a href="https://www.facebook.com/groups/pythonvietnam/posts/1000000000001/?comment_id=101&reply_comment_id=102" aria-label="30 phút trước">
+                30 phút trước
+              </a>
+              <div class="comment-media">
+                <a href="https://www.facebook.com/photo/?fbid=80000001">
+                  <img src="https://scontent.fhan.fbcdn.net/v/t39.30808-6/reply_photo_80000001.jpg?oe=671b5600&oh=token" alt="Reply Photo" />
+                </a>
+              </div>
+            </div>
+
+            <!-- Deep Nested Reply 103 under 102 -->
+            <ul>
+              <li id="li-103">
+                <div id="c103" role="article" data-commentid="103" aria-label="Bình luận của Le Thi C">
+                  <strong>
+                    <a href="https://www.facebook.com/profile.php?id=800000001">Le Thi C</a>
+                  </strong>
+                  <div dir="auto">Deep reply text.</div>
+                  <a href="https://www.facebook.com/groups/pythonvietnam/posts/1000000000001/?comment_id=101&reply_comment_id=103" aria-label="15 phút trước">
+                    15 phút trước
+                  </a>
+                </div>
+              </li>
+            </ul>
+          </li>
+        </ul>
+      </li>
+
+      <!-- Root Comment 104: Media-only comment -->
+      <li id="li-104">
+        <div id="c104" role="article" data-commentid="104" aria-label="Bình luận của Tran Van D">
+          <strong>
+            <a href="https://www.facebook.com/groups/pythonvietnam/user/900000004">Tran Van D</a>
+          </strong>
+          <div dir="auto"></div>
+          <a href="https://www.facebook.com/groups/pythonvietnam/posts/1000000000001/?comment_id=104" aria-label="5 phút trước">
+            5 phút trước
+          </a>
+          <div class="comment-media">
+            <a href="https://www.facebook.com/photo/?fbid=80000004">
+              <img src="https://scontent.fhan.fbcdn.net/v/t39.30808-6/sticker_80000004.jpg" alt="Sticker" />
+            </a>
+          </div>
+        </div>
+      </li>
+
+      <!-- Removed comment placeholder (must be skipped) -->
+      <li id="li-removed">
+        <div role="article" aria-disabled="true">
+          Bình luận đã bị xóa
+        </div>
+      </li>
+
+      <!-- Deleted comment placeholder 2 (must be skipped) -->
+      <li id="li-deleted">
+        <div role="article" aria-label="Comment by Unknown">
+          Comment removed.
+        </div>
+      </li>
+
+      <!-- Comment without native ID (must use stable hash fallback) -->
+      <li id="li-nohash">
+        <div id="c-fallback" role="article" aria-label="Bình luận của Anonymous">
+          <div dir="auto">Comment with no URL and no data-commentid attribute.</div>
+        </div>
+      </li>
+
+      <!-- Reply element lacking data-commentid under parent comment with data-commentid -->
+      <li id="li-parent-comment" data-commentid="201">
+        <div id="c201" role="article" data-commentid="201" aria-label="Bình luận của Parent Author">
+          <strong>
+            <a href="https://www.facebook.com/profile.php?id=800000009">Parent Author</a>
+          </strong>
+          <div dir="auto">Parent comment content.</div>
+          <a href="https://www.facebook.com/groups/pythonvietnam/posts/1000000000001/?comment_id=201" aria-label="10 phút trước">
+            10 phút trước
+          </a>
+        </div>
+        <ul>
+          <li id="li-reply-no-id">
+            <!-- This reply element lacks data-commentid on the article div -->
+            <div id="c-reply-no-id" role="article" aria-label="Bình luận của Child Author">
+              <strong>
+                <a href="https://www.facebook.com/profile.php?id=800000010">Child Author</a>
+              </strong>
+              <div dir="auto">Child reply content without local data-commentid attribute.</div>
+            </div>
+          </li>
+        </ul>
+      </li>
+    </ul>
+  </div>
+</body>
+</html>

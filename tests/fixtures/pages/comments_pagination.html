@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <title>Comments Pagination Fixture</title>
+</head>
+<body>
+  <div id="post-main" role="article" aria-label="Bài viết của Post Author">
+    <div data-ad-rendering-role="profile_name">
+      <a href="https://www.facebook.com/groups/testgroup/user/900000050">
+        <strong>Post Author</strong>
+      </a>
+    </div>
+    <a href="https://www.facebook.com/groups/testgroup/posts/5000000000001/">1 ngày</a>
+    <div data-ad-rendering-role="story_message">
+      Post with paginated comments and expandable replies.
+    </div>
+
+    <!-- Comment Section -->
+    <div id="comments-container" role="region" aria-label="Bình luận trên bài viết">
+      <!-- Comment Ranking Filter Switcher -->
+      <div id="comment-filter" role="region" aria-label="Sắp xếp bình luận">
+        <button id="comment-filter-btn" role="button" aria-haspopup="menu" aria-expanded="false" onclick="toggleCommentMenu()">
+          <span id="current-comment-filter">Phù hợp nhất</span>
+        </button>
+        <div id="comment-menu" role="menu" style="display:none;">
+          <div role="menuitem" tabindex="0" onclick="setCommentFilter('Tất cả bình luận')">Tất cả bình luận</div>
+          <div role="menuitem" tabindex="0" onclick="setCommentFilter('Phù hợp nhất')">Phù hợp nhất</div>
+          <div role="menuitem" tabindex="0" onclick="setCommentFilter('Mới nhất')">Mới nhất</div>
+        </div>
+      </div>
+
+      <!-- Root Comments List -->
+      <ul id="comments-list">
+        <!-- Root Comment 501 -->
+        <li id="li-501">
+          <div id="c501" role="article" data-commentid="501" aria-label="Bình luận của Commenter One">
+            <div data-ad-rendering-role="profile_name">
+              <a href="https://www.facebook.com/groups/testgroup/user/900000051">Commenter One</a>
+            </div>
+            <div dir="auto">First root comment text.</div>
+            <a href="https://www.facebook.com/groups/testgroup/posts/5000000000001/?comment_id=501">1 giờ trước</a>
+          </div>
+
+          <!-- Reply 502 under 501 -->
+          <ul>
+            <li id="li-502">
+              <div id="c502" role="article" data-commentid="502" aria-label="Bình luận của Reply User">
+                <div data-ad-rendering-role="profile_name">
+                  <a href="https://www.facebook.com/groups/testgroup/user/900000052">Reply User</a>
+                </div>
+                <div dir="auto">Reply to comment 501.</div>
+                <a href="https://www.facebook.com/groups/testgroup/posts/5000000000001/?comment_id=501&reply_comment_id=502">45 phút trước</a>
+              </div>
+            </li>
+          </ul>
+        </li>
+      </ul>
+
+      <!-- Controls for loading more comments and replies -->
+      <div id="pagination-controls">
+        <button id="load-more-btn" role="button" onclick="loadMoreComments()">Xem thêm bình luận</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    function toggleCommentMenu() {
+      var m = document.getElementById('comment-menu');
+      m.style.display = m.style.display === 'none' ? 'block' : 'none';
+      var btn = document.getElementById('comment-filter-btn');
+      btn.setAttribute('aria-expanded', m.style.display === 'block' ? 'true' : 'false');
+    }
+    function setCommentFilter(filter) {
+      document.getElementById('current-comment-filter').textContent = filter;
+      document.getElementById('comment-menu').style.display = 'none';
+      document.getElementById('comment-filter-btn').setAttribute('aria-expanded', 'false');
+    }
+
+    function loadMoreComments() {
+      var list = document.getElementById('comments-list');
+      var li503 = document.createElement('li');
+      li503.id = 'li-503';
+      li503.innerHTML = '<div id="c503" role="article" data-commentid="503" aria-label="Bình luận của Commenter Three">' +
+        '<div data-ad-rendering-role="profile_name"><a href="https://www.facebook.com/groups/testgroup/user/900000053">Commenter Three</a></div>' +
+        '<div dir="auto">Second root comment loaded via pagination.</div>' +
+        '<a href="https://www.facebook.com/groups/testgroup/posts/5000000000001/?comment_id=503">30 phút trước</a>' +
+        '</div>' +
+        '<div id="replies-wrapper-503">' +
+        '<button id="load-replies-503" role="button" onclick="loadReplies503()">Xem 2 câu trả lời</button>' +
+        '</div>';
+      list.appendChild(li503);
+
+      // Remove load more button to simulate exhausted root comments
+      var btn = document.getElementById('load-more-btn');
+      if (btn) btn.remove();
+    }
+
+    function loadReplies503() {
+      var wrapper = document.getElementById('replies-wrapper-503');
+      var ul = document.createElement('ul');
+      ul.innerHTML = '<li id="li-504">' +
+        '<div id="c504" role="article" data-commentid="504" aria-label="Bình luận của Nested Reply Alpha">' +
+        '<div data-ad-rendering-role="profile_name"><a href="https://www.facebook.com/groups/testgroup/user/900000054">Nested Reply Alpha</a></div>' +
+        '<div dir="auto">First reply to comment 503.</div>' +
+        '<a href="https://www.facebook.com/groups/testgroup/posts/5000000000001/?comment_id=503&reply_comment_id=504">20 phút trước</a>' +
+        '</div>' +
+        '</li>' +
+        '<li id="li-505">' +
+        '<div id="c505" role="article" data-commentid="505" aria-label="Bình luận của Nested Reply Beta">' +
+        '<div data-ad-rendering-role="profile_name"><a href="https://www.facebook.com/groups/testgroup/user/900000055">Nested Reply Beta</a></div>' +
+        '<div dir="auto">Second reply to comment 503.</div>' +
+        '<a href="https://www.facebook.com/groups/testgroup/posts/5000000000001/?comment_id=503&reply_comment_id=505">10 phút trước</a>' +
+        '</div>' +
+        '</li>';
+      wrapper.parentNode.appendChild(ul);
+      wrapper.remove();
+    }
+  </script>
+</body>
+</html>

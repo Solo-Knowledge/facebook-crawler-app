@@ -1,0 +1,206 @@
+"""Post parser adapter for Facebook posts."""
+
+from __future__ import annotations
+
+import contextlib
+import re
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING
+from urllib.parse import parse_qs, urljoin, urlparse, urlunparse
+
+from playwright.async_api import Error as PlaywrightError
+
+if TYPE_CHECKING:
+    from playwright.async_api import Locator
+
+from fbcrawler.core.adapters.browser.facebook.attachment_parser import extract_attachments
+from fbcrawler.core.adapters.browser.facebook.comment_parser import COMMENT_SELECTOR
+from fbcrawler.core.domain.observations import ActorDraft, PostDraft
+from fbcrawler.core.domain.time_range import parse_time
+
+
+def clean_profile_url(raw_url: str) -> str:
+    """Clean tracking query parameters from profile URL."""
+    try:
+        parsed = urlparse(raw_url)
+        path = parsed.path
+        query = ""
+        if path == "/profile.php":
+            qs = parse_qs(parsed.query)
+            if "id" in qs:
+                query = f"id={qs['id'][0]}"
+        return urlunparse((parsed.scheme, parsed.netloc, path, parsed.params, query, ""))
+    except ValueError:
+        return raw_url
+
+
+def extract_post_id_from_url(url: str) -> str | None:
+    """Extract numeric Facebook post ID from permalink URL."""
+    try:
+        parsed = urlparse(url)
+        path = parsed.path
+        posts_match = re.search(r"/(?:posts|permalink)/(\d+)", path)
+        if posts_match:
+            return posts_match.group(1)
+
+        fbid = parse_qs(parsed.query).get("story_fbid") or parse_qs(parsed.query).get("fbid")
+        if fbid:
+            return fbid[0]
+        return None
+    except ValueError:
+        return None
+
+
+def canonical_post_permalink(raw_url: str) -> str | None:
+    """Validate and normalize Facebook post permalink."""
+    try:
+        full_url = urljoin("https://www.facebook.com", raw_url)
+        parsed = urlparse(full_url)
+        if not re.search(r"(^|\.)facebook\.com$", parsed.netloc, re.IGNORECASE):
+            return None
+        path_match = re.match(r"^/groups/([^/]+)/(posts|permalink)/(\d+)/?$", parsed.path)
+        if path_match:
+            return f"https://www.facebook.com/groups/{path_match.group(1)}/{path_match.group(2)}/{path_match.group(3)}/"
+        if parsed.path == "/permalink.php":
+            fbid = parse_qs(parsed.query).get("story_fbid")
+            if fbid and fbid[0].isdigit():
+                group_id = parse_qs(parsed.query).get("id")
+                gid_param = f"&id={group_id[0]}" if group_id else ""
+                return f"https://www.facebook.com/permalink.php?story_fbid={fbid[0]}{gid_param}"
+        return None
+    except ValueError:
+        return None
+
+
+async def parse_post(article: Locator) -> PostDraft | None:
+    """Parse a Facebook post article element into a PostDraft."""
+    is_comment = await article.evaluate(
+        "(root, selector) => !!root.parentElement?.closest(selector) || /^(Comment by|Bình luận của)/i.test(root.getAttribute('aria-label') || '')",
+        COMMENT_SELECTOR,
+    )
+    if is_comment:
+        return None
+
+    # Expand See more button if present
+    expansion_indexes: list[int] = await article.evaluate(
+        "(root, selector) => Array.from(root.querySelectorAll('[role=\"button\"], button')).flatMap((button, i) => {"
+        "  const owner = button.closest(selector);"
+        "  const name = button.getAttribute('aria-label') || button.textContent?.trim() || '';"
+        "  return (!owner || owner === root || !root.contains(owner)) && /^(See more|Xem thêm)$/i.test(name) ? [i] : [];"
+        "})",
+        COMMENT_SELECTOR,
+    )
+    for i in expansion_indexes:
+        btn = article.locator('[role="button"], button').nth(i)
+        with contextlib.suppress(PlaywrightError):
+            if await btn.is_visible() and await btn.is_enabled():
+                await btn.click(timeout=1500)
+                break
+
+    fields = await article.evaluate(
+        "(root, selector) => {"
+        '  const own = Array.from(root.querySelectorAll(\'a, div[dir="auto"], [data-ad-rendering-role="story_message"], div[data-ad-preview="message"]\')).filter(el => {'
+        "    const owner = el.closest(selector);"
+        "    return !owner || owner === root || !root.contains(owner);"
+        "  });"
+        "  const links = own.filter(el => el.tagName === 'A');"
+        "  const author = links.find(el => el.matches('[data-ad-rendering-role=\"profile_name\"] a, a[href*=\"/user/\"], h2 a, h3 a, h4 a, strong a') && !!(el.textContent?.trim() || el.getAttribute('aria-label')));"
+        '  const content = own.find(el => el.matches(\'[data-ad-rendering-role="story_message"], div[data-ad-preview="message"]\')) || own.find(el => el.matches(\'div[dir="auto"]\'));'
+        "  const postLink = Array.from(root.querySelectorAll('a[href]')).find(el => {"
+        "    const href = el.getAttribute('href') || '';"
+        "    if (/comment_id=|reply_comment_id=/.test(href)) return false;"
+        "    return /\\/(?:posts|permalink)\\/\\d+(?:\\/|$)/.test(new URL(href, 'https://www.facebook.com').pathname);"
+        "  }) || (root.querySelector('[data-ad-rendering-role=\"story_message\"]') && Array.from(root.querySelectorAll('a[href]')).find(el => {"
+        "    const href = el.getAttribute('href') || '';"
+        "    return /comment_id=|reply_comment_id=/.test(href) && /\\/(?:posts|permalink)\\/\\d+(?:\\/|$)/.test(new URL(href, 'https://www.facebook.com').pathname);"
+        "  }));"
+        "  return {"
+        "    authorName: author?.textContent?.trim() || author?.getAttribute('aria-label') || null,"
+        "    authorHref: author?.getAttribute('href') || '',"
+        "    content: content?.textContent?.trim() || '',"
+        "    postHref: postLink?.getAttribute('href') || '',"
+        "    links: links.map(el => ({href: el.getAttribute('href') || '', label: el.getAttribute('aria-label') || el.textContent?.trim() || ''}))"
+        "  };"
+        "}",
+        COMMENT_SELECTOR,
+    )
+
+    author_name = fields.get("authorName")
+    author_href = fields.get("authorHref")
+    content = fields.get("content", "")
+    post_href = fields.get("postHref", "")
+    links = fields.get("links", [])
+
+    candidate = post_href
+    if not candidate:
+        for link in links:
+            cand = canonical_post_permalink(link.get("href", ""))
+            if cand:
+                candidate = link.get("href", "")
+                break
+
+    permalink = canonical_post_permalink(candidate) if candidate else None
+    post_id = extract_post_id_from_url(permalink) if permalink else None
+
+    if not post_id or not permalink:
+        return None
+
+    now = datetime.now(UTC)
+    published_at_raw = None
+    published_at = None
+    time_confidence = "UNKNOWN"
+
+    for link in links:
+        href = link.get("href", "")
+        if re.search(r"comment_id=|/user/|profile\.php", href):
+            continue
+        label = link.get("label", "")
+        if label:
+            pt = parse_time(label, now)
+            if pt.confidence != "UNKNOWN":
+                published_at_raw = label
+                published_at = pt.instant
+                time_confidence = pt.confidence
+                break
+
+    actor = None
+    if author_name and author_name != "Unknown":
+        profile_url = (
+            clean_profile_url(urljoin("https://www.facebook.com", author_href))
+            if author_href
+            else ""
+        )
+        ext_actor_id = None
+        parsed_p = urlparse(profile_url)
+        uid_match = re.search(r"/user/(\d+)", parsed_p.path)
+        if uid_match:
+            ext_actor_id = uid_match.group(1)
+        elif parsed_p.path == "/profile.php":
+            qs = parse_qs(parsed_p.query)
+            if "id" in qs:
+                ext_actor_id = qs["id"][0]
+
+        identity_key = (
+            f"facebook:actor:{ext_actor_id}"
+            if ext_actor_id
+            else f"facebook:actor:name_{author_name}"
+        )
+        actor = ActorDraft(
+            identity_key=identity_key,
+            external_id=ext_actor_id,
+            url=profile_url or None,
+            name=author_name,
+        )
+
+    attachments = tuple(await extract_attachments(article, permalink))
+
+    return PostDraft(
+        external_id=post_id,
+        permalink=permalink,
+        actor=actor,
+        content=content or None,
+        published_at=published_at,
+        published_at_raw=published_at_raw,
+        time_confidence=time_confidence,
+        attachments=attachments,
+    )

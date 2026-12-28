@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Feed Modes Interactive Fixture</title>
+  <style>
+    .dropdown { position: relative; display: inline-block; }
+    .dropdown-content { display: none; position: absolute; background: #fff; border: 1px solid #ccc; }
+    .dropdown-content.show { display: block; }
+  </style>
+</head>
+<body>
+  <h1>Group Feed</h1>
+  <div class="feed-controls">
+    <button id="feed-filter-button" onclick="toggleDropdown()">Phù hợp nhất</button>
+    <div id="feed-filter-dropdown" class="dropdown-content">
+      <a href="#" id="feed-option-most-relevant" onclick="selectMode('MOST_RELEVANT', 'Phù hợp nhất')">Phù hợp nhất</a>
+      <a href="#" id="feed-option-new-posts" onclick="selectMode('NEW_POSTS', 'Bài viết mới')">Bài viết mới</a>
+      <a href="#" id="feed-option-recent-activity" onclick="selectMode('RECENT_ACTIVITY', 'Hoạt động gần đây')">Hoạt động gần đây</a>
+    </div>
+    <span id="current-feed-mode" data-mode="MOST_RELEVANT">MOST_RELEVANT</span>
+  </div>
+
+  <div id="feed-container">
+    <div class="post" data-post-id="101">Bài viết mặc định 1</div>
+    <div class="post" data-post-id="102">Bài viết mặc định 2</div>
+  </div>
+
+  <script>
+    function toggleDropdown() {
+      document.getElementById('feed-filter-dropdown').classList.toggle('show');
+    }
+    function selectMode(mode, label) {
+      document.getElementById('current-feed-mode').textContent = mode;
+      document.getElementById('current-feed-mode').setAttribute('data-mode', mode);
+      document.getElementById('feed-filter-button').textContent = label;
+      document.getElementById('feed-filter-dropdown').classList.remove('show');
+      var container = document.getElementById('feed-container');
+      if (mode === 'NEW_POSTS') {
+        container.innerHTML = '<div class="post" data-post-id="201">Bài viết mới 1</div><div class="post" data-post-id="202">Bài viết mới 2</div>';
+      } else if (mode === 'RECENT_ACTIVITY') {
+        container.innerHTML = '<div class="post" data-post-id="301">Bài hoạt động 1</div>';
+      }
+    }
+  </script>
+</body>
+</html>
