@@ -184,5 +184,15 @@ async def _serve(
         say(f"Mở địa chỉ này trong trình duyệt: {url}")
         if open_browser:
             webbrowser.open(url)
-    await task
-    return 0 if server.started else 1
+    try:
+        await task
+    except Exception as failure:  # noqa: BLE001 - the kind is logged, never the text
+        logging.getLogger(__name__).error("Server ended: %s", type(failure).__name__)
+    if not server.started:
+        say(
+            f"App không khởi động được. Xem chi tiết trong {services.paths.logs / LOG_FILE}",
+            error=True,
+        )
+        await services.close()
+        return 1
+    return 0

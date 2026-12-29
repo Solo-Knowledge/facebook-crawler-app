@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import hmac
 import logging
+import posixpath
+import re
 import secrets
 from collections.abc import Awaitable, Callable
 
@@ -35,6 +37,12 @@ def host_port(host: str) -> int | None:
     return int(port) if port.isdigit() and int(port) < 65536 else None
 
 
+def is_api_path(path: str) -> bool:
+    """True for /api and everything below it, however the path is spelled."""
+    clean = posixpath.normpath(re.sub(r"/+", "/", path))
+    return clean == "/api" or clean.startswith("/api/")
+
+
 def token_matches(given: str | None, token: str) -> bool:
     return given is not None and hmac.compare_digest(given.encode(), token.encode())
 
@@ -57,7 +65,7 @@ def make_guard(
             origin = request.headers.get("origin")
             if origin is not None and origin != f"http://{host}":
                 return error(403, "BAD_ORIGIN", "Yêu cầu đến từ trang web khác nên bị từ chối")
-        if request.url.path.startswith("/api") and not token_matches(
+        if is_api_path(request.url.path) and not token_matches(
             request.cookies.get(cookie_name(port)), token
         ):
             return error(

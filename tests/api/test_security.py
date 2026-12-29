@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import logging
+from pathlib import Path
 
 import pytest
 
-from fbcrawler.api.security import cookie_name
+from fbcrawler.api.security import cookie_name, is_api_path
 from fbcrawler.core.config.redaction import RedactionFilter
 from tests.api.conftest import PORT, TOKEN, Env
 
@@ -132,3 +133,97 @@ def test_redaction_filter_keeps_a_one_word_message() -> None:
     record = logging.LogRecord("x", logging.INFO, __file__, 1, "Starting", (), None)
     RedactionFilter().filter(record)
     assert record.getMessage() == "Starting"
+
+
+@pytest.mark.parametrize("method", ["GET", "HEAD", "OPTIONS", "POST", "PUT", "DELETE"])
+async def test_every_method_without_cookie_is_unauthorized(env: Env, method: str) -> None:
+    response = await env.anonymous.request(method, "/api/system")
+    assert response.status_code == 401
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("PUT", "/api/system"),
+        ("DELETE", "/api/sessions/00000000-0000-0000-0000-000000000001"),
+        ("POST", "/api/runs"),
+    ],
+)
+async def test_origin_rule_covers_put_and_delete(env: Env, method: str, path: str) -> None:
+    response = await env.client.request(method, path, headers={"Origin": "http://evil.com"})
+    assert response.status_code == 403
+
+
+@pytest.mark.parametrize(
+    "path", ["/api", "/api/", "//api/setup", "///api/setup", "/x/../api/setup", "/./api/setup"]
+)
+def test_api_path_spellings_are_all_guarded(path: str) -> None:
+    assert is_api_path(path)
+
+
+@pytest.mark.parametrize("path", ["/", "/open", "/apix", "/assets/api.js", "/#/api"])
+def test_other_paths_are_not_api(path: str) -> None:
+    assert not is_api_path(path)
+
+
+async def raw_status(env: Env, path: str) -> int:
+    """Send a request whose path is exactly `path`; an HTTP client would tidy it first."""
+    sent: list[int] = []
+
+    async def receive() -> dict[str, object]:
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    async def send(message: dict[str, object]) -> None:
+        if message["type"] == "http.response.start":
+            sent.append(int(str(message["status"])))
+
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "GET",
+        "scheme": "http",
+        "path": path,
+        "raw_path": path.encode(),
+        "query_string": b"",
+        "headers": [(b"host", f"127.0.0.1:{PORT}".encode())],
+        "server": ("127.0.0.1", PORT),
+        "client": ("127.0.0.1", 1),
+    }
+    await env.app(scope, receive, send)  # type: ignore[arg-type]
+    return sent[0]
+
+
+@pytest.mark.parametrize(
+    "path", ["//api/setup", "///api/setup", "/x/../api/setup", "/./api/setup"]
+)
+async def test_odd_spellings_of_api_without_cookie_are_unauthorized(env: Env, path: str) -> None:
+    assert await raw_status(env, path) == 401
+
+
+class TestWithWebFolder:
+    @pytest.fixture
+    def web_dir(self, tmp_path: Path) -> Path | None:
+        folder = tmp_path / "web"
+        folder.mkdir()
+        (folder / "index.html").write_text("<html>screen</html>", encoding="utf-8")
+        return folder
+
+    async def test_screen_is_served_without_cookie(self, env: Env) -> None:
+        response = await env.anonymous.get("/")
+        assert response.status_code == 200
+        assert "screen" in response.text
+
+    async def test_unknown_api_path_is_json_404_with_cookie(self, env: Env) -> None:
+        response = await env.client.get("/api/khong-co")
+        assert response.status_code == 404
+        assert response.json()["code"] == "NOT_FOUND"
+
+    async def test_unknown_api_path_without_cookie_is_unauthorized(self, env: Env) -> None:
+        assert (await env.anonymous.get("/api/khong-co")).status_code == 401
+
+    @pytest.mark.parametrize("path", ["//api/khong-co", "/x/../api/khong-co"])
+    async def test_odd_unknown_api_path_without_cookie_is_unauthorized(
+        self, env: Env, path: str
+    ) -> None:
+        assert await raw_status(env, path) == 401

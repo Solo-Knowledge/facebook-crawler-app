@@ -10,6 +10,7 @@ from uuid import UUID, uuid4
 
 import httpx
 import pytest
+from fastapi import FastAPI
 
 from fbcrawler.api.app import create_app
 from fbcrawler.api.security import cookie_name
@@ -58,6 +59,7 @@ class Env:
     crawler: FakeCrawler
     client: httpx.AsyncClient  # signed in
     anonymous: httpx.AsyncClient  # without the cookie
+    app: FastAPI
 
     def set_browser(self, path: str | None) -> None:
         settings = self.services.settings.load()
@@ -70,13 +72,19 @@ class Env:
 
 
 @pytest.fixture
-async def env(tmp_path: Path) -> AsyncIterator[Env]:
+def web_dir() -> Path | None:
+    """The folder the app serves at `/`; a test module may replace this fixture."""
+    return None
+
+
+@pytest.fixture
+async def env(tmp_path: Path, web_dir: Path | None) -> AsyncIterator[Env]:
     crawler = FakeCrawler()
     services = build_services(Paths.create(tmp_path / "data"), crawler=crawler)
     SettingsStore(services.paths).save(
         AppSettings(services.settings.load().database_url, browser_path="/opt/browser/chrome")
     )
-    app = create_app(services, TOKEN, None)
+    app = create_app(services, TOKEN, web_dir)
     transport = httpx.ASGITransport(app=app)
     async with (
         app.router.lifespan_context(app),
@@ -85,4 +93,4 @@ async def env(tmp_path: Path) -> AsyncIterator[Env]:
         ) as client,
         httpx.AsyncClient(transport=transport, base_url=BASE) as anonymous,
     ):
-        yield Env(services, crawler, client, anonymous)
+        yield Env(services, crawler, client, anonymous, app)

@@ -233,3 +233,109 @@ def test_failed_npm_is_reported(repo: Npm, monkeypatch: pytest.MonkeyPatch) -> N
     monkeypatch.setattr(web_build.subprocess, "run", failing)
     with pytest.raises(WebBuildError, match="npm"):
         ensure_web_built(repo.repo)
+
+
+# -- the token stays out of every log --------------------------------------------------------
+
+
+def test_serving_turns_the_access_log_off_and_listens_on_loopback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from fbcrawler.api.services import build_services
+
+    seen: dict[str, Any] = {}
+
+    class FakeConfig:
+        def __init__(self, app: object, **kwargs: Any) -> None:
+            seen["config"] = kwargs
+
+    class FakeServer:
+        started = True
+
+        def __init__(self, config: FakeConfig) -> None:
+            pass
+
+        async def serve(self, sockets: list[Any]) -> None:
+            seen["host"] = sockets[0].getsockname()[0]
+            sockets[0].close()
+
+    monkeypatch.setattr(cli.uvicorn, "Config", FakeConfig)
+    monkeypatch.setattr(cli.uvicorn, "Server", FakeServer)
+    services = build_services(Paths.create(tmp_path / "data"))
+    code = asyncio.run(cli._serve(services, "tok", tmp_path, 0, False))
+    assert code == 0
+    assert seen["config"]["access_log"] is False
+    assert seen["host"] == "127.0.0.1"
+
+
+def test_failed_startup_says_where_the_log_is(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from fbcrawler.api.services import build_services
+
+    class FakeConfig:
+        def __init__(self, app: object, **kwargs: Any) -> None:
+            pass
+
+    class FakeServer:
+        started = False
+
+        def __init__(self, config: FakeConfig) -> None:
+            pass
+
+        async def serve(self, sockets: list[Any]) -> None:
+            sockets[0].close()
+            raise RuntimeError("startup failed")
+
+    monkeypatch.setattr(cli.uvicorn, "Config", FakeConfig)
+    monkeypatch.setattr(cli.uvicorn, "Server", FakeServer)
+    services = build_services(Paths.create(tmp_path / "data"))
+    assert asyncio.run(cli._serve(services, "tok", tmp_path, 0, False)) == 1
+    err = capsys.readouterr().err
+    assert str(services.paths.logs / "app.log") in err
+    assert "Traceback" not in err
+
+
+def test_token_in_an_access_line_never_reaches_the_log_file(tmp_path: Path) -> None:
+    import logging
+
+    token = "T0kenValue-abcdef0123456789"
+    paths = Paths.create(tmp_path / "data")
+    handler = cli._start_logging(paths)
+    try:
+        logging.getLogger("uvicorn.access").info(
+            '%s - "%s %s HTTP/%s" %d', "127.0.0.1:5", "GET", f"/open?token={token}", "1.1", 303
+        )
+        logging.getLogger("uvicorn.error").error("bad request /open?token=%s", token)
+        logging.getLogger("fbcrawler.api.x").warning("url http://127.0.0.1:1/open?token=%s", token)
+    finally:
+        cli._stop_logging(handler)
+    text = (paths.logs / "app.log").read_text(encoding="utf-8")
+    assert "/open?token=" in text  # the lines were written
+    assert token not in text
+
+
+def test_missing_lock_file_is_a_clear_error(repo: Npm) -> None:
+    (repo.web / "package-lock.json").unlink()
+    with pytest.raises(WebBuildError, match="package-lock.json"):
+        ensure_web_built(repo.repo)
+
+
+def test_npm_that_cannot_start_is_a_clear_error(
+    repo: Npm, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        raise PermissionError("secret path")
+
+    monkeypatch.setattr(web_build.subprocess, "run", broken)
+    with pytest.raises(WebBuildError, match="PermissionError") as raised:
+        ensure_web_built(repo.repo)
+    assert "secret path" not in str(raised.value)
+
+
+def test_build_that_waits_too_long_for_the_lock_is_a_clear_error(
+    repo: Npm, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(web_build, "LOCK_WAIT_SECONDS", 0.1)
+    with portalocker.Lock(repo.web / ".build.lock"), pytest.raises(WebBuildError, match="đợi"):
+        ensure_web_built(repo.repo)

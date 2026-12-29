@@ -162,7 +162,7 @@ async def test_run_of_a_group_without_session_names_the_group(env: Env) -> None:
         409,
         "GROUP_NO_SESSION",
     )
-    assert "group-123" in body["message"] or "123" in body["message"]
+    assert body["message"] == "Nhóm chưa có session để chạy: 123. Hãy gán session cho nhóm"
     assert env.crawler.started == []
 
 
@@ -492,3 +492,22 @@ async def test_damaged_settings_are_reported_with_the_file(env: Env) -> None:
     (env.services.paths.base / "settings.json").write_text("{bad", encoding="utf-8")
     body = assert_error(await env.client.get("/api/system"), 500, "SETTINGS_ERROR")
     assert "settings.json" in body["message"]
+
+
+async def test_cancel_before_the_first_step_frees_the_session(env: Env) -> None:
+    from fbcrawler.api.operations import Outcome
+
+    session = env.make_session()
+
+    async def work() -> Outcome:
+        raise AssertionError("must never start")
+
+    manager = env.services.operations
+    operation = manager.start("check", str(session), session, work)
+    cancelled = await manager.cancel(operation.id)  # no await in between: the job never began
+    assert cancelled is not None
+    assert cancelled.status.value == "CANCELLED"
+    assert not manager.is_busy(str(session))
+    again = await env.client.post(f"/api/sessions/{session}/check")
+    assert again.status_code == 200
+    await env.client.post(f"/api/operations/{again.json()['id']}/cancel")

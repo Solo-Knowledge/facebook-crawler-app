@@ -78,6 +78,7 @@ class OperationManager:
         if current.status is OperationStatus.RUNNING and task.done():
             # Cancelled before it began, so its own handler never ran.
             self._finish(operation_id, Outcome(OperationStatus.CANCELLED, "Đã hủy"))
+            self._release(operation_id)
         return self._operations[operation_id]
 
     async def cancel_all(self) -> None:
@@ -102,9 +103,13 @@ class OperationManager:
                 OperationStatus.FAILED, f"Có lỗi không mong đợi ({type(error).__name__})"
             )
         finally:
-            if self._keys.get(key) == operation_id:
-                del self._keys[key]
+            self._release(operation_id)
         self._finish(operation_id, outcome)
+
+    def _release(self, operation_id: UUID) -> None:
+        """Free the session (or job) key this operation holds."""
+        for key in [k for k, v in self._keys.items() if v == operation_id]:
+            del self._keys[key]
 
     def _finish(self, operation_id: UUID, outcome: Outcome) -> None:
         operation = self._operations[operation_id]
