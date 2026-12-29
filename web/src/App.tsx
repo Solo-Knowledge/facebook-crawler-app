@@ -5,10 +5,11 @@ import { useQueue } from "./api/queries";
 import { Nav } from "./components/Nav";
 import { useRoute } from "./route";
 import { Groups } from "./screens/Groups";
+import { Overview } from "./screens/Overview";
+import { Reports } from "./screens/Reports";
 import { RunDetail } from "./screens/RunDetail";
 import { Runs } from "./screens/Runs";
 import { Sessions } from "./screens/Sessions";
-import { Soon } from "./screens/Soon";
 import { System } from "./screens/System";
 
 /** Lists are read again whenever the queue changes who is running or waiting. */
@@ -39,9 +40,9 @@ function Screen({ route }: { route: string }) {
     case "he-thong":
       return <System />;
     case "tong-quan":
-      return <Soon title="Tổng quan" />;
+      return <Overview />;
     case "bao-cao":
-      return <Soon title="Báo cáo" />;
+      return <Reports />;
     default:
       return <Groups />;
   }

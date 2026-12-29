@@ -3,13 +3,17 @@
 from __future__ import annotations
 
 import asyncio
+from uuid import uuid4
 
 import pytest
 from playwright.async_api import expect
 
+from fbcrawler.api.schemas import ApiError
 from fbcrawler.core.application.sessions import JoinedGroups
 from fbcrawler.core.domain.groups import GroupInfo
-from tests.ui.conftest import XSS, LiveApp
+from fbcrawler.core.domain.observations import ActorDraft, Observation, PostDraft
+from fbcrawler.core.domain.results import RunResult
+from tests.ui.conftest import WHEN, XSS, LiveApp
 
 URLS = "https://www.facebook.com/groups/111/\nhttps://www.facebook.com/groups/222/"
 
@@ -122,7 +126,7 @@ async def test_stop_current_and_stop_all(app_page: LiveApp) -> None:
     await expect(running.get_by_role("heading")).not_to_have_text(first, timeout=5000)
     assert live.crawler.cancels == 1
     await expect(waiting.get_by_role("listitem")).to_have_count(1)
-    await page.get_by_role("button", name="Dừng tất cả").click()
+    await page.get_by_role("button", name="Dừng tất cả", exact=True).click()
     await expect(page.get_by_text("Không có lượt nào đang chạy")).to_be_visible(timeout=5000)
     assert live.crawler.cancels == 2
     await expect(page.get_by_role("region", name="Đang chờ")).to_contain_text("Không có nhóm nào")
@@ -246,3 +250,77 @@ async def test_no_console_errors_on_any_screen(app_page: LiveApp) -> None:
     await page.goto(f"{live.base}/#/luot-chay/{run_id}")
     await expect(page.get_by_role("table", name="Bài đã gặp")).to_be_visible()
     assert live.errors == []
+
+
+async def test_stop_failure_shows_the_api_message(
+    app_page: LiveApp, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    live, page = app_page, app_page.page
+    session = live.make_session()
+    await live.add_group(session)
+    await page.reload()
+    await page.get_by_role("checkbox", name="Chọn tất cả nhóm").check()
+    await page.get_by_role("button", name="Chạy ngay").click()
+    await goto(live, "Lượt chạy")
+    await expect(page.get_by_role("region", name="Đang chạy")).to_contain_text("32/50")
+
+    async def refuse() -> None:
+        raise ApiError(409, "QUEUE_BUSY", "Không dừng được lúc này")
+
+    monkeypatch.setattr(live.services.queue, "stop_current", refuse)
+    await page.get_by_role("button", name="Dừng nhóm đang chạy").click()
+    await expect(page.get_by_role("alert")).to_contain_text("Không dừng được lúc này")
+
+
+async def test_cancel_failure_shows_the_api_message(
+    app_page: LiveApp, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    live, page = app_page, app_page.page
+
+    async def slow_login(session_id: object) -> None:
+        await asyncio.Event().wait()
+
+    async def refuse(operation_id: object) -> None:
+        raise ApiError(409, "BUSY", "Không hủy được lúc này")
+
+    monkeypatch.setattr(live.services.sessions, "login", slow_login)
+    monkeypatch.setattr(live.services.operations, "cancel", refuse)
+    await goto(live, "Session")
+    await page.get_by_role("button", name="Đăng nhập session mới").click()
+    await page.get_by_role("button", name="Hủy đăng nhập").click()
+    await expect(page.get_by_role("alert")).to_contain_text("Không hủy được lúc này")
+
+
+async def test_only_https_permalinks_become_links(app_page: LiveApp) -> None:
+    live, page = app_page, app_page.page
+    session = live.make_session()
+    group = await live.add_group(session)
+    target = await live.services.targets.get(group)
+    assert target is not None
+    runs, content = live.services.runs, live.services.content
+    run_id = await runs.start(group, uuid4(), {}, session_name="session-01")
+    step = await runs.start_step(run_id, "DISCOVER")
+    for external_id, url in (
+        ("bad", "javascript:alert(1)"),
+        ("good", "https://www.facebook.com/x"),
+    ):
+        draft = PostDraft(
+            external_id, url, ActorDraft("name:A", name="A"), f"Bài {external_id}",
+            WHEN, "1 giờ", "EXACT", (), (),
+        )  # fmt: skip
+        await content.ingest_post(
+            step, target.group_id, draft, Observation("COMPLETE", "COMPLETE", None, None, {})
+        )
+    await runs.finish_step(step, RunResult.FIRST, "POST_BUDGET", {"posts": 2, "new": 2})
+    await runs.finish(run_id)
+    await page.goto(f"{live.base}/#/luot-chay/{run_id}")
+    posts = page.get_by_role("table", name="Bài đã gặp")
+    await expect(posts.get_by_role("link", name="Mở trên Facebook")).to_have_count(1)
+    await expect(posts.get_by_role("link", name="Mở trên Facebook")).to_have_attribute(
+        "href", "https://www.facebook.com/x"
+    )
+    await expect(posts.get_by_text("javascript:alert(1)")).to_be_visible()
+    await posts.get_by_role("button", name="Xem bài Bài bad").click()
+    dialog = page.get_by_role("dialog", name="Chi tiết bài")
+    await expect(dialog.get_by_role("link")).to_have_count(0)
+    assert await page.locator('a[href^="javascript:"]').count() == 0

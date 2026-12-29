@@ -8,6 +8,11 @@ import {
   useSystem,
   type SystemInfo,
 } from "../api/queries";
+import { Connections } from "./pending/Connections";
+import { Disk } from "./pending/Disk";
+import { SetupWizard } from "./pending/SetupWizard";
+import { WindowsTask } from "./pending/WindowsTask";
+import { WorkerLimits } from "./pending/WorkerLimits";
 
 type Limits = SystemInfo["limits"];
 
@@ -27,6 +32,7 @@ export function System() {
   const [limits, setLimits] = useState<Limits | null>(null);
   const [operationId, setOperationId] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  const [wizard, setWizard] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const operation = useOperation(operationId);
 
@@ -71,7 +77,11 @@ export function System() {
     <section>
       <div className="page-head">
         <h1>Hệ thống</h1>
+        <button type="button" data-opens="setup-wizard" onClick={() => setWizard(true)}>
+          Thiết lập lần đầu
+        </button>
       </div>
+      <Connections />
 
       <div className="panel">
         <h2>Trình duyệt</h2>
@@ -181,6 +191,10 @@ export function System() {
         </button>
       </div>
 
+      <WindowsTask />
+      <Disk />
+      <WorkerLimits />
+
       {data && (
         <div className="panel">
           <h2>Nơi lưu dữ liệu</h2>
@@ -195,6 +209,7 @@ export function System() {
           </dl>
         </div>
       )}
+      {wizard && <SetupWizard onClose={() => setWizard(false)} />}
     </section>
   );
 }

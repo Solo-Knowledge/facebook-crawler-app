@@ -1,3 +1,4 @@
+import { Pending } from "../pending/Pending";
 import { hrefOf, type Route } from "../route";
 
 const ITEMS: { route: string; label: string }[] = [
@@ -26,6 +27,10 @@ export function Nav({ route }: { route: Route }) {
           </li>
         ))}
       </ul>
+      <Pending feature="worker">
+        <p className="muted">Chạy ngầm: chưa có trạng thái thật.</p>
+        <button type="button">Tạm dừng tất cả</button>
+      </Pending>
     </nav>
   );
 }

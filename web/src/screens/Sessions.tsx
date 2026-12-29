@@ -13,7 +13,9 @@ import { Confirm } from "../components/Confirm";
 import { Table } from "../components/Table";
 import { Tag } from "../components/Tag";
 import { SESSION_STATUS, formatTime } from "../format";
+import { Pending } from "../pending/Pending";
 import { AddGroups } from "./dialogs/AddGroups";
+import { CookieImport } from "./pending/CookieImport";
 
 const RUNNING_TEXT: Record<string, string> = {
   login: "Cửa sổ trình duyệt đã mở, hãy đăng nhập ở đó",
@@ -28,12 +30,12 @@ export function Sessions() {
   const [problem, setProblem] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<Session | null>(null);
   const [adding, setAdding] = useState<Session | null>(null);
+  const [importing, setImporting] = useState(false);
   const operation = useOperation(operationId);
   const status = operation.data?.status;
 
   useEffect(() => {
     if (status && status !== "RUNNING") void invalidate("sessions", "setup", "groups");
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [status]);
 
   const start = useAction(
@@ -49,8 +51,13 @@ export function Sessions() {
     ["sessions"],
   );
   const cancel = useAction(async (id: string) => {
-    await cancelOperation(id);
-    await operation.refetch();
+    setProblem(null);
+    try {
+      await cancelOperation(id);
+      await operation.refetch();
+    } catch (error) {
+      setProblem(error instanceof ApiError ? error.message : "Không hủy được");
+    }
   });
   const remove = useAction(
     async (id: string) => {
@@ -72,18 +79,26 @@ export function Sessions() {
     <section>
       <div className="page-head">
         <h1>Session</h1>
-        <button
-          type="button"
-          className="primary"
-          disabled={running}
-          onClick={() => start.mutate({ path: "/sessions/login", body: {} })}
-        >
-          Đăng nhập session mới
-        </button>
+        <div className="actions">
+          <button type="button" data-opens="cookie-import" onClick={() => setImporting(true)}>
+            Nhập cookie
+          </button>
+          <button
+            type="button"
+            className="primary"
+            disabled={running}
+            onClick={() => start.mutate({ path: "/sessions/login", body: {} })}
+          >
+            Đăng nhập session mới
+          </button>
+        </div>
       </div>
       <p className="muted">
         Mỗi session là một tài khoản Facebook đã đăng nhập trong một trình duyệt riêng của app.
       </p>
+      <Pending feature="session-pause">
+        <button type="button">Tạm dừng</button>
+      </Pending>
 
       {operation.data && (
         <div
@@ -206,6 +221,7 @@ export function Sessions() {
           </p>
         </Confirm>
       )}
+      {importing && <CookieImport onClose={() => setImporting(false)} />}
       {adding && <AddGroups initialSession={adding.id} onClose={() => setAdding(null)} />}
     </section>
   );

@@ -7,7 +7,10 @@ import { Tag } from "../components/Tag";
 import { formatTime } from "../format";
 import { hrefOf } from "../route";
 import { AddGroups } from "./dialogs/AddGroups";
+import { Pending } from "../pending/Pending";
 import { AssignSession } from "./dialogs/AssignSession";
+import { ProfilesDialog } from "./pending/ProfilesDialog";
+import { ScheduleDialog } from "./pending/ScheduleDialog";
 
 const STEPS = [
   { key: "browser", label: "Chọn trình duyệt", where: "he-thong", link: "Mở màn hình Hệ thống" },
@@ -50,6 +53,7 @@ export function Groups() {
   const [adding, setAdding] = useState(false);
   const [assigning, setAssigning] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [dialog, setDialog] = useState<"profiles" | "schedule" | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
 
   const rows = groups.data ?? [];
@@ -111,9 +115,17 @@ export function Groups() {
     <section>
       <div className="page-head">
         <h1>Nhóm</h1>
-        <button type="button" className="primary" onClick={() => setAdding(true)}>
-          Thêm nhóm
-        </button>
+        <div className="actions">
+          <button type="button" data-opens="crawl-profiles" onClick={() => setDialog("profiles")}>
+            Bộ cấu hình
+          </button>
+          <button type="button" data-opens="schedule" onClick={() => setDialog("schedule")}>
+            Đặt lịch và giới hạn
+          </button>
+          <button type="button" className="primary" onClick={() => setAdding(true)}>
+            Thêm nhóm
+          </button>
+        </div>
       </div>
       <NextSteps />
 
@@ -139,6 +151,9 @@ export function Groups() {
           Xóa nhóm
         </button>
       </div>
+      <Pending feature="group-toggle">
+        <button type="button">Bật</button> <button type="button">Tắt</button>
+      </Pending>
       {queue.data?.halted_reason && (
         <div role="alert" className="notice notice-bad">
           Hàng chờ đã dừng: {queue.data.halted_reason}
@@ -206,6 +221,8 @@ export function Groups() {
       )}
 
       {adding && <AddGroups onClose={() => setAdding(false)} />}
+      {dialog === "profiles" && <ProfilesDialog onClose={() => setDialog(null)} />}
+      {dialog === "schedule" && <ScheduleDialog onClose={() => setDialog(null)} />}
       {assigning && (
         <AssignSession
           groupIds={chosen.map((group) => group.id)}

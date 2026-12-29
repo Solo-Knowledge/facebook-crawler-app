@@ -30,7 +30,7 @@ export function Dialog({
     >
       <header>
         <h2 id={titleId}>{title}</h2>
-        <button type="button" className="ghost" aria-label="Đóng" onClick={onClose}>
+        <button type="button" className="ghost" aria-label="Đóng" data-close onClick={onClose}>
           ×
         </button>
       </header>

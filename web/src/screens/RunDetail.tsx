@@ -83,6 +83,16 @@ function arrange(comments: Comment[]): { comment: Comment; depth: number }[] {
   return out;
 }
 
+/** A link only for an https address; anything else (a `javascript:` one, say) stays plain text. */
+function FacebookLink({ permalink }: { permalink: string }) {
+  if (!permalink.startsWith("https://")) return <span>{permalink}</span>;
+  return (
+    <a href={permalink} target="_blank" rel="noreferrer">
+      Mở trên Facebook
+    </a>
+  );
+}
+
 function PostDialog({ id, onClose }: { id: string; onClose: () => void }) {
   const detail = usePost(id);
   const post = detail.data?.post;
@@ -101,9 +111,7 @@ function PostDialog({ id, onClose }: { id: string; onClose: () => void }) {
             {post.author ?? "Không rõ tác giả"} ·{" "}
             {post.published_at ? formatTime(post.published_at) : (post.published_at_raw ?? "")}{" "}
             ·{" "}
-            <a href={post.permalink} target="_blank" rel="noreferrer">
-              Mở trên Facebook
-            </a>
+            <FacebookLink permalink={post.permalink} />
           </p>
           {/* Plain text only: what Facebook sent is never run as HTML. */}
           <p className="post-text">{post.content ?? "(không có nội dung)"}</p>
@@ -150,9 +158,7 @@ function PostRow({ post, onOpen }: { post: Post; onOpen: () => void }) {
       <td>{post.comment_count}</td>
       <td>{post.media_count}</td>
       <td>
-        <a href={post.permalink} target="_blank" rel="noreferrer">
-          Mở trên Facebook
-        </a>
+        <FacebookLink permalink={post.permalink} />
       </td>
     </tr>
   );
