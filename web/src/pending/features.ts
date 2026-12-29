@@ -3,9 +3,6 @@ import type { Route } from "../route";
 export type PendingKey =
   | "overview"
   | "cookie-import"
-  | "session-pause"
-  | "group-toggle"
-  | "crawl-profiles"
   | "schedule"
   | "upcoming"
   | "failed-files"
@@ -22,10 +19,7 @@ export type PendingKey =
 export const PENDING: Record<PendingKey, { title: string; where: Route }> = {
   overview: { title: "Tổng quan", where: "tong-quan" },
   "cookie-import": { title: "Nhập cookie từ file hoặc thư mục", where: "session" },
-  "session-pause": { title: "Tạm dừng session", where: "session" },
-  "group-toggle": { title: "Bật hoặc tắt nhóm", where: "nhom" },
-  "crawl-profiles": { title: "Bộ cấu hình", where: "nhom" },
-  schedule: { title: "Lịch và giới hạn của nhóm", where: "nhom" },
+  schedule: { title: "Lịch chạy của nhóm", where: "nhom" },
   upcoming: { title: "Lượt chạy sắp tới", where: "luot-chay" },
   "failed-files": { title: "File ảnh và video bị lỗi", where: "luot-chay" },
   backfill: { title: "Lấy bài cũ", where: "luot-chay" },

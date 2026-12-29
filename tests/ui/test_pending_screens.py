@@ -6,10 +6,10 @@ from playwright.async_api import Locator, expect
 
 from tests.ui.conftest import LiveApp
 
-OPENERS = {"cookie-import", "crawl-profiles", "schedule", "backfill", "setup-wizard"}
+OPENERS = {"cookie-import", "schedule", "backfill", "setup-wizard"}
 SAMPLES = ("overview", "reports", "upcoming", "failed-files")
 EXPECTED = {
-    "overview", "cookie-import", "session-pause", "group-toggle", "crawl-profiles", "schedule",
+    "overview", "cookie-import", "schedule",
     "upcoming", "failed-files", "backfill", "reports", "connections", "windows-task", "disk",
     "worker-limits", "setup-wizard", "worker",
 }  # fmt: skip

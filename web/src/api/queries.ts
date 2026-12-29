@@ -3,6 +3,7 @@ import { api, type Schemas } from "./client";
 
 export type Session = Schemas["SessionOut"];
 export type Group = Schemas["GroupOut"];
+export type Profile = Schemas["ProfileOut"];
 export type Run = Schemas["RunOut"];
 export type Post = Schemas["PostOut"];
 export type Queue = Schemas["QueueOut"];
@@ -17,6 +18,8 @@ export const useSessions = () =>
   useQuery({ queryKey: ["sessions"], queryFn: () => api.get<Session[]>("/sessions") });
 export const useGroups = () =>
   useQuery({ queryKey: ["groups"], queryFn: () => api.get<Group[]>("/groups") });
+export const useProfiles = () =>
+  useQuery({ queryKey: ["profiles"], queryFn: () => api.get<Profile[]>("/profiles") });
 export const useRuns = (limit: number) =>
   useQuery({
     queryKey: ["runs", limit],

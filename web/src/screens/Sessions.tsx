@@ -13,7 +13,6 @@ import { Confirm } from "../components/Confirm";
 import { Table } from "../components/Table";
 import { Tag } from "../components/Tag";
 import { SESSION_STATUS, formatTime } from "../format";
-import { Pending } from "../pending/Pending";
 import { AddGroups } from "./dialogs/AddGroups";
 import { CookieImport } from "./pending/CookieImport";
 
@@ -59,6 +58,17 @@ export function Sessions() {
       setProblem(error instanceof ApiError ? error.message : "Không hủy được");
     }
   });
+  const pause = useAction(
+    async (request: { session: Session; paused: boolean }) => {
+      setProblem(null);
+      try {
+        await api.post(`/sessions/${request.session.id}/paused`, { paused: request.paused });
+      } catch (error) {
+        setProblem(error instanceof ApiError ? error.message : "Không đổi được trạng thái session");
+      }
+    },
+    ["sessions", "groups", "queue"],
+  );
   const remove = useAction(
     async (id: string) => {
       try {
@@ -96,9 +106,6 @@ export function Sessions() {
       <p className="muted">
         Mỗi session là một tài khoản Facebook đã đăng nhập trong một trình duyệt riêng của app.
       </p>
-      <Pending feature="session-pause">
-        <button type="button">Tạm dừng</button>
-      </Pending>
 
       {operation.data && (
         <div
@@ -155,6 +162,7 @@ export function Sessions() {
                 <td>{session.account_id}</td>
                 <td>
                   <Tag tone={state.tone}>{state.text}</Tag>
+                  {session.paused && <Tag tone="warn">Tạm dừng</Tag>}
                   {session.busy && <Tag tone="accent">Đang bận</Tag>}
                 </td>
                 <td>{session.checked_at ? formatTime(session.checked_at) : "Chưa kiểm tra"}</td>
@@ -182,6 +190,14 @@ export function Sessions() {
                     }
                   >
                     {session.status === "CHALLENGED" ? "Xác minh" : "Đăng nhập lại"}
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`${session.paused ? "Tiếp tục" : "Tạm dừng"} ${session.name}`}
+                    disabled={pause.isPending}
+                    onClick={() => pause.mutate({ session, paused: !session.paused })}
+                  >
+                    {session.paused ? "Tiếp tục" : "Tạm dừng"}
                   </button>
                   <button
                     type="button"
