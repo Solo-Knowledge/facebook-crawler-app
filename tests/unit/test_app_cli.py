@@ -104,7 +104,7 @@ def test_other_schema_version_prints_the_file_and_the_fix(
     assert cli.main(["--data", str(data), "--no-browser"]) == 1
     err = capsys.readouterr().err
     assert str(data / "fbcrawler.db") in err
-    assert "file mới" in err
+    assert "cài bản app mới hơn" in err
     assert "Traceback" not in err
 
 

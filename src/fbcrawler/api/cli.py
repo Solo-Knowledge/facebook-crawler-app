@@ -22,7 +22,11 @@ from fbcrawler.api.app import create_app
 from fbcrawler.api.security import new_token
 from fbcrawler.api.services import Services, build_services
 from fbcrawler.api.web_build import WebBuildError, ensure_web_built
-from fbcrawler.core.adapters.database.engine import SchemaMismatchError, UnsupportedDatabaseError
+from fbcrawler.core.adapters.database.engine import (
+    SchemaMismatchError,
+    UnsupportedDatabaseError,
+    UpgradeError,
+)
 from fbcrawler.core.config.paths import Paths
 from fbcrawler.core.config.redaction import RedactionFilter
 from fbcrawler.core.config.settings import SettingsError
@@ -147,7 +151,13 @@ def _run(paths: Paths, root: Path | None, port: int, open_browser: bool) -> int:
             raise WebBuildError("Chưa dựng được giao diện: hãy chạy app từ mã nguồn của dự án")
         web_dir = ensure_web_built(root)
         services = build_services(paths)
-    except (WebBuildError, SettingsError, SchemaMismatchError, UnsupportedDatabaseError) as error:
+    except (
+        WebBuildError,
+        SettingsError,
+        SchemaMismatchError,
+        UnsupportedDatabaseError,
+        UpgradeError,
+    ) as error:
         say(str(error), error=True)
         return 1
     handler = _start_logging(paths)

@@ -56,7 +56,7 @@ class Services:
 def build_services(paths: Paths, crawler: Crawler | None = None) -> Services:
     """Open the database and make the services; `crawler` is replaced only by tests.
 
-    Raises SettingsError, UnsupportedDatabaseError or SchemaMismatchError.
+    Raises SettingsError, UnsupportedDatabaseError, SchemaMismatchError or UpgradeError.
     """
     paths.base.mkdir(parents=True, exist_ok=True)
     settings = SettingsStore(paths)

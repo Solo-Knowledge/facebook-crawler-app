@@ -130,6 +130,9 @@ class WorkerProfileModel(Base):
     session_status: Mapped[str] = mapped_column(String(64), nullable=False)
     # None while the session has never been checked on this device.
     last_checked_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
+    paused: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=false(), nullable=False
+    )
 
 
 class GroupAccessGrantModel(Base):
@@ -183,7 +186,7 @@ class Post(Base):
     published_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
     published_at_raw: Mapped[str | None] = mapped_column(String(255), nullable=True)
     time_confidence: Mapped[str] = mapped_column(String(50), nullable=False)
-    first_seen_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False)
+    first_seen_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False, index=True)
     last_seen_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False)
     content_changed_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
 
@@ -228,7 +231,7 @@ class Comment(Base):
     published_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
     published_at_raw: Mapped[str | None] = mapped_column(String(255), nullable=True)
     time_confidence: Mapped[str] = mapped_column(String(50), nullable=False)
-    first_seen_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False)
+    first_seen_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False, index=True)
     last_seen_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False)
     content_changed_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
 
@@ -297,4 +300,16 @@ class PostObservation(Base):
     evidence: Mapped[dict[str, object]] = mapped_column(JSON, default=dict, nullable=False)
     content_change: Mapped[str | None] = mapped_column(String(16), nullable=True)
     media_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    observed_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False)
+    observed_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False, index=True)
+
+
+class CrawlProfile(Base):
+    """A named set of crawl limits the operator can reuse."""
+
+    __tablename__ = "crawl_profiles"
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True)
+    name: Mapped[str] = mapped_column(String(120), unique=True, nullable=False)
+    limits: Mapped[dict[str, object]] = mapped_column(JSON, nullable=False)
+    is_default: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False)
