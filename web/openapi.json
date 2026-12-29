@@ -265,6 +265,24 @@
         "title": "CookieFile",
         "type": "object"
       },
+      "DayRowOut": {
+        "properties": {
+          "counts": {
+            "$ref": "#/components/schemas/PostCountsOut"
+          },
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          }
+        },
+        "required": [
+          "day",
+          "counts"
+        ],
+        "title": "DayRowOut",
+        "type": "object"
+      },
       "EnabledBody": {
         "properties": {
           "enabled": {
@@ -403,6 +421,34 @@
           "state"
         ],
         "title": "GroupOut",
+        "type": "object"
+      },
+      "GroupRowOut": {
+        "properties": {
+          "counts": {
+            "$ref": "#/components/schemas/PostCountsOut"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "removed": {
+            "title": "Removed",
+            "type": "boolean"
+          },
+          "target_id": {
+            "format": "uuid",
+            "title": "Target Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "target_id",
+          "name",
+          "removed",
+          "counts"
+        ],
+        "title": "GroupRowOut",
         "type": "object"
       },
       "HTTPValidationError": {
@@ -645,6 +691,46 @@
           "paused"
         ],
         "title": "PausedBody",
+        "type": "object"
+      },
+      "PostCountsOut": {
+        "properties": {
+          "changed": {
+            "title": "Changed",
+            "type": "integer"
+          },
+          "comments_new": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comments New"
+          },
+          "new": {
+            "title": "New",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "unchanged": {
+            "title": "Unchanged",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "new",
+          "changed",
+          "unchanged",
+          "total",
+          "comments_new"
+        ],
+        "title": "PostCountsOut",
         "type": "object"
       },
       "PostDetailOut": {
@@ -987,6 +1073,135 @@
         "title": "RemoveBody",
         "type": "object"
       },
+      "ReportGroupOption": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "removed": {
+            "title": "Removed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "removed"
+        ],
+        "title": "ReportGroupOption",
+        "type": "object"
+      },
+      "ReportOptionsOut": {
+        "properties": {
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/ReportGroupOption"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "sessions": {
+            "items": {
+              "$ref": "#/components/schemas/ReportSessionOption"
+            },
+            "title": "Sessions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "groups",
+          "sessions"
+        ],
+        "title": "ReportOptionsOut",
+        "type": "object"
+      },
+      "ReportOut": {
+        "properties": {
+          "days": {
+            "items": {
+              "$ref": "#/components/schemas/DayRowOut"
+            },
+            "title": "Days",
+            "type": "array"
+          },
+          "figures": {
+            "$ref": "#/components/schemas/RunFiguresOut"
+          },
+          "files_new": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Files New"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/GroupRowOut"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "late_runs": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Late Runs"
+          },
+          "previous": {
+            "$ref": "#/components/schemas/RunFiguresOut"
+          },
+          "sessions": {
+            "items": {
+              "$ref": "#/components/schemas/SessionRowOut"
+            },
+            "title": "Sessions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "days",
+          "groups",
+          "sessions",
+          "figures",
+          "previous"
+        ],
+        "title": "ReportOut",
+        "type": "object"
+      },
+      "ReportSessionOption": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "ReportSessionOption",
+        "type": "object"
+      },
       "RunBody": {
         "properties": {
           "group_ids": {
@@ -1003,6 +1218,71 @@
           "group_ids"
         ],
         "title": "RunBody",
+        "type": "object"
+      },
+      "RunFiguresOut": {
+        "properties": {
+          "average_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Average Seconds"
+          },
+          "comments": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Comments",
+            "type": "object"
+          },
+          "feed": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Feed",
+            "type": "object"
+          },
+          "runs": {
+            "title": "Runs",
+            "type": "integer"
+          },
+          "top_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Top Reason"
+          },
+          "top_reason_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Top Reason Text"
+          }
+        },
+        "required": [
+          "runs",
+          "feed",
+          "comments",
+          "average_seconds",
+          "top_reason",
+          "top_reason_text"
+        ],
+        "title": "RunFiguresOut",
         "type": "object"
       },
       "RunOut": {
@@ -1117,6 +1397,34 @@
           "busy"
         ],
         "title": "SessionOut",
+        "type": "object"
+      },
+      "SessionRowOut": {
+        "properties": {
+          "counts": {
+            "$ref": "#/components/schemas/PostCountsOut"
+          },
+          "group_count": {
+            "title": "Group Count",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "session_id": {
+            "format": "uuid",
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "name",
+          "group_count",
+          "counts"
+        ],
+        "title": "SessionRowOut",
         "type": "object"
       },
       "SetupOut": {
@@ -1889,6 +2197,108 @@
           }
         },
         "summary": "Stop Queue"
+      }
+    },
+    "/api/reports": {
+      "get": {
+        "operationId": "report_api_reports_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "start",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "title": "Start",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "end",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "title": "End",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "group_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Group Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "session_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Session Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Report"
+      }
+    },
+    "/api/reports/options": {
+      "get": {
+        "operationId": "options_api_reports_options_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportOptionsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Options"
       }
     },
     "/api/runs": {

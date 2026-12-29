@@ -13,6 +13,7 @@ from fbcrawler.core.adapters.database.accounts import AccountRepository
 from fbcrawler.core.adapters.database.content import ContentRepository
 from fbcrawler.core.adapters.database.engine import SessionFactory, open_database
 from fbcrawler.core.adapters.database.profiles import ProfileRepository
+from fbcrawler.core.adapters.database.reports import ReportRepository
 from fbcrawler.core.adapters.database.runs import RunRepository
 from fbcrawler.core.adapters.database.targets import TargetRepository
 from fbcrawler.core.adapters.session_store import SessionStore
@@ -34,6 +35,7 @@ class Services:
     profiles: ProfileRepository
     runs: RunRepository
     content: ContentRepository
+    reports: ReportRepository
     runtime: BrowserRuntime
     sessions: SessionService
     queue: CrawlQueue
@@ -70,6 +72,7 @@ def build_services(paths: Paths, crawler: Crawler | None = None) -> Services:
     profiles = ProfileRepository(database)
     runs = RunRepository(database)
     content = ContentRepository(database)
+    reports = ReportRepository(database)
     runtime = BrowserRuntime(paths, browser_path=lambda: settings.load().browser_path)
     sessions = SessionService(paths, runtime, store, accounts, targets)
 
@@ -87,6 +90,6 @@ def build_services(paths: Paths, crawler: Crawler | None = None) -> Services:
         profiles.limits_of,
     )
     return Services(
-        paths, settings, database, store, accounts, targets, profiles, runs, content, runtime,
-        sessions, queue, OperationManager(),
+        paths, settings, database, store, accounts, targets, profiles, runs, content, reports,
+        runtime, sessions, queue, OperationManager(),
     )  # fmt: skip

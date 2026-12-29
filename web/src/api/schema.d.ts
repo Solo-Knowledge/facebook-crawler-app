@@ -245,6 +245,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Report */
+        get: operations["report_api_reports_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/reports/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Options */
+        get: operations["options_api_reports_options_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/runs": {
         parameters: {
             query?: never;
@@ -539,6 +573,15 @@ export interface components {
             /** Name */
             name: string;
         };
+        /** DayRowOut */
+        DayRowOut: {
+            counts: components["schemas"]["PostCountsOut"];
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+        };
         /** EnabledBody */
         EnabledBody: {
             /** Enabled */
@@ -576,6 +619,19 @@ export interface components {
             state: string | null;
             /** Url */
             url: string;
+        };
+        /** GroupRowOut */
+        GroupRowOut: {
+            counts: components["schemas"]["PostCountsOut"];
+            /** Name */
+            name: string;
+            /** Removed */
+            removed: boolean;
+            /**
+             * Target Id
+             * Format: uuid
+             */
+            target_id: string;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -656,6 +712,19 @@ export interface components {
         PausedBody: {
             /** Paused */
             paused: boolean;
+        };
+        /** PostCountsOut */
+        PostCountsOut: {
+            /** Changed */
+            changed: number;
+            /** Comments New */
+            comments_new: number | null;
+            /** New */
+            new: number;
+            /** Total */
+            total: number;
+            /** Unchanged */
+            unchanged: number;
         };
         /** PostDetailOut */
         PostDetailOut: {
@@ -774,10 +843,73 @@ export interface components {
             /** Group Ids */
             group_ids: string[];
         };
+        /** ReportGroupOption */
+        ReportGroupOption: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Removed */
+            removed: boolean;
+        };
+        /** ReportOptionsOut */
+        ReportOptionsOut: {
+            /** Groups */
+            groups: components["schemas"]["ReportGroupOption"][];
+            /** Sessions */
+            sessions: components["schemas"]["ReportSessionOption"][];
+        };
+        /** ReportOut */
+        ReportOut: {
+            /** Days */
+            days: components["schemas"]["DayRowOut"][];
+            figures: components["schemas"]["RunFiguresOut"];
+            /** Files New */
+            files_new?: number | null;
+            /** Groups */
+            groups: components["schemas"]["GroupRowOut"][];
+            /** Late Runs */
+            late_runs?: number | null;
+            previous: components["schemas"]["RunFiguresOut"];
+            /** Sessions */
+            sessions: components["schemas"]["SessionRowOut"][];
+        };
+        /** ReportSessionOption */
+        ReportSessionOption: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+        };
         /** RunBody */
         RunBody: {
             /** Group Ids */
             group_ids: string[];
+        };
+        /** RunFiguresOut */
+        RunFiguresOut: {
+            /** Average Seconds */
+            average_seconds: number | null;
+            /** Comments */
+            comments: {
+                [key: string]: number;
+            };
+            /** Feed */
+            feed: {
+                [key: string]: number;
+            };
+            /** Runs */
+            runs: number;
+            /** Top Reason */
+            top_reason: string | null;
+            /** Top Reason Text */
+            top_reason_text: string | null;
         };
         /** RunOut */
         RunOut: {
@@ -826,6 +958,19 @@ export interface components {
             paused: boolean;
             /** Status */
             status: string;
+        };
+        /** SessionRowOut */
+        SessionRowOut: {
+            counts: components["schemas"]["PostCountsOut"];
+            /** Group Count */
+            group_count: number;
+            /** Name */
+            name: string;
+            /**
+             * Session Id
+             * Format: uuid
+             */
+            session_id: string;
         };
         /** SetupOut */
         SetupOut: {
@@ -1394,6 +1539,60 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    report_api_reports_get: {
+        parameters: {
+            query: {
+                start: string;
+                end: string;
+                group_id?: string | null;
+                session_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    options_api_reports_options_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportOptionsOut"];
                 };
             };
         };

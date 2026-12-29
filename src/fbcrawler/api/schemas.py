@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from enum import Enum
 from uuid import UUID
 
@@ -292,3 +292,68 @@ class BrowsersOut(BaseModel):
 
 class BrowserTestBody(BaseModel):
     path: str = Field(min_length=1)
+
+
+# -- reports ------------------------------------------------------------------------------
+
+
+class PostCountsOut(BaseModel):
+    new: int
+    changed: int
+    unchanged: int
+    total: int
+    comments_new: int | None  # null where comments cannot be told apart
+
+
+class DayRowOut(BaseModel):
+    day: date
+    counts: PostCountsOut
+
+
+class GroupRowOut(BaseModel):
+    target_id: UUID
+    name: str
+    removed: bool
+    counts: PostCountsOut
+
+
+class SessionRowOut(BaseModel):
+    session_id: UUID
+    name: str
+    group_count: int
+    counts: PostCountsOut
+
+
+class RunFiguresOut(BaseModel):
+    runs: int
+    feed: dict[str, int]
+    comments: dict[str, int]
+    average_seconds: int | None
+    top_reason: str | None
+    top_reason_text: str | None
+
+
+class ReportOut(BaseModel):
+    days: list[DayRowOut]
+    groups: list[GroupRowOut]
+    sessions: list[SessionRowOut]
+    figures: RunFiguresOut
+    previous: RunFiguresOut
+    late_runs: int | None = None  # not measured yet
+    files_new: int | None = None  # files are not stored yet
+
+
+class ReportGroupOption(BaseModel):
+    id: UUID
+    name: str
+    removed: bool
+
+
+class ReportSessionOption(BaseModel):
+    id: UUID
+    name: str
+
+
+class ReportOptionsOut(BaseModel):
+    groups: list[ReportGroupOption]
+    sessions: list[ReportSessionOption]

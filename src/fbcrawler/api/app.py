@@ -14,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from fbcrawler.api import security
-from fbcrawler.api.routes import groups, profiles, runs, sessions, system
+from fbcrawler.api.routes import groups, profiles, reports, runs, sessions, system
 from fbcrawler.api.schemas import ApiError
 from fbcrawler.api.services import Services
 from fbcrawler.core.config.settings import SettingsError
@@ -83,7 +83,7 @@ def create_app(services: Services, token: str, web_dir: Path | None) -> FastAPI:
         response.headers["Referrer-Policy"] = "no-referrer"
         return response
 
-    for module in (sessions, groups, profiles, runs, system):
+    for module in (sessions, groups, profiles, reports, runs, system):
         app.include_router(module.router, prefix="/api")
 
     if web_dir is not None:
