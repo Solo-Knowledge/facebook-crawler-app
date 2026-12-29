@@ -174,9 +174,9 @@ class ContentRepository:
         inserted = post is None
         change = UNCHANGED
         if post is None:
-            truncated = observation.evidence.get("is_truncated") is True
             author_id = _upsert_actor(session, draft.actor, now, actors)
-            post = _new_post(group_id, draft, author_id, truncated, now)
+            # The comments step does not say whether the text was cut: trust it less.
+            post = _new_post(group_id, draft, author_id, True, now)
             session.add(post)
             session.flush()
             change = NEW
@@ -217,7 +217,6 @@ class ContentRepository:
             post = _post_row(session, post_id, None)
             if post is None:
                 return None
-            authors = {a.id: a.display_name for a in session.scalars(select(Actor))}
             comments = session.scalars(
                 select(Comment)
                 .where(Comment.post_id == post_id)
@@ -225,6 +224,11 @@ class ContentRepository:
                     Comment.published_at.is_(None), Comment.published_at, Comment.first_seen_at
                 )
             ).all()
+            author_ids = {c.author_id for c in comments if c.author_id}
+            authors = {
+                a.id: a.display_name
+                for a in session.scalars(select(Actor).where(Actor.id.in_(author_ids)))
+            }
             return PostDetail(
                 post=post,
                 comments=tuple(
@@ -248,14 +252,20 @@ def _post_row(session: Session, post_id: UUID, run_id: UUID | None) -> PostRow |
     post = session.get(Post, post_id)
     if post is None:
         return None
-    query = select(PostObservation).where(PostObservation.post_id == post_id)
-    if run_id is not None:
-        query = query.join(CrawlAttempt, CrawlAttempt.id == PostObservation.attempt_id).where(
-            CrawlAttempt.run_id == run_id
-        )
-    observations = session.scalars(query.order_by(PostObservation.observed_at)).all()
-    change = next((o.content_change for o in observations if o.content_change), UNCHANGED)
-    media = next((o.media_count for o in reversed(observations) if o.media_count is not None), 0)
+    query = (
+        select(PostObservation, CrawlAttempt.run_id)
+        .join(CrawlAttempt, CrawlAttempt.id == PostObservation.attempt_id)
+        .where(PostObservation.post_id == post_id)
+        .order_by(CrawlAttempt.started_at.desc(), CrawlAttempt.id)
+    )
+    rows = session.execute(query).all()
+    if run_id is None and rows:
+        run_id = rows[0].run_id  # the detail shows the latest run that saw the post
+    observations = [row[0] for row in rows if row.run_id == run_id]
+    # Order-independent: a later UNCHANGED read (e.g. comments step) never hides NEW/CHANGED.
+    classes = {o.content_change for o in observations}
+    change = next((c for c in (NEW, CHANGED) if c in classes), UNCHANGED)
+    media = max((o.media_count for o in observations if o.media_count is not None), default=0)
     author = session.get(Actor, post.author_id) if post.author_id else None
     count = session.scalar(
         select(func.count()).select_from(Comment).where(Comment.post_id == post_id)
@@ -319,7 +329,11 @@ def _merge_post(
         post.time_confidence = draft.time_confidence
 
     new, old = draft.content, post.content
-    if not new or new == old:
+    if not new:
+        return UNCHANGED
+    if new == old:
+        if not truncated:
+            post.content_truncated = False  # the same text read in full
         return UNCHANGED
     if old is None:
         post.content, post.content_truncated = new, truncated

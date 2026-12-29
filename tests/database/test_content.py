@@ -5,13 +5,20 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
 from sqlalchemy import func, select
 
 from fbcrawler.core.adapters.database.content import ContentRepository
 from fbcrawler.core.adapters.database.engine import SessionFactory
-from fbcrawler.core.adapters.database.models import Actor, Comment, Post, PostObservation
+from fbcrawler.core.adapters.database.models import (
+    Actor,
+    Comment,
+    CrawlAttempt,
+    Post,
+    PostObservation,
+)
 from fbcrawler.core.domain.observations import (
     ActorDraft,
     AttachmentDraft,
@@ -300,3 +307,81 @@ async def test_posts_of_run_and_detail(
     parents = {c.id: c.parent_id for c in detail.comments}
     assert sum(1 for p in parents.values() if p is not None) == 1
     assert await repo.post_detail(attempt.run_id) is None
+
+
+async def test_statement_errors_carry_no_content(
+    ingest: Ingest, caplog: pytest.LogCaptureFixture
+) -> None:
+    secret = "nội dung bí mật 123"
+    caplog.set_level("DEBUG")
+    with pytest.raises(Exception) as caught:
+        await ingest(content=secret, author="Tác giả bí mật", permalink=None)
+    shown = f"{caught.value!s} {caught.value!r} {caplog.text}"
+    assert secret not in shown
+    assert "Tác giả bí mật" not in shown
+    assert "/posts/p1" not in shown
+
+
+async def test_post_row_change_does_not_depend_on_read_order(
+    database: SessionFactory,
+    repo: ContentRepository,
+    attempt: AttemptIds,
+    ingest: Ingest,
+    ingest_comments: Ingest,
+) -> None:
+    await ingest(content="A")
+    # A later comments-step attempt of the same run reads the post as unchanged.
+    later = datetime.now(UTC)
+    with database.begin() as session:
+        other = uuid4()
+        session.add(
+            CrawlAttempt(
+                id=other,
+                run_id=attempt.run_id,
+                target_id=attempt.target_id,
+                attempt_number=2,
+                profile_reference="profile-1",
+                work_kind="comments",
+                runtime_status="RUNNING",
+                started_at=later,
+            )
+        )
+    result = await repo.ingest_comments(
+        other,
+        attempt.group_id,
+        post_draft("A"),
+        Observation(content_outcome="READ", comments_outcome="COMPLETE"),
+    )
+    await ingest(content="A")  # re-read in the first attempt rewrites its observation
+    rows = await repo.posts_of_run(attempt.run_id)
+    assert [r.change for r in rows] == ["NEW"]
+    detail = await repo.post_detail(result.post_id)
+    assert detail is not None and detail.post.change == "NEW"
+
+
+async def test_post_created_by_comments_step_is_untrusted_text(
+    database: SessionFactory, ingest: Ingest, ingest_comments: Ingest
+) -> None:
+    await ingest_comments(content="Nội dung đầy…")
+    assert stored(database).content_truncated is True
+    result = await ingest(content="Nội dung đầy đủ")
+    assert result.change == "UNCHANGED"
+    assert stored(database).content == "Nội dung đầy đủ"
+    assert stored(database).content_truncated is False
+
+
+async def test_same_text_read_in_full_clears_the_truncated_flag(
+    database: SessionFactory, ingest: Ingest
+) -> None:
+    await ingest(content="Nội dung", truncated=True)
+    assert stored(database).content_truncated is True
+    assert (await ingest(content="Nội dung")).change == "UNCHANGED"
+    assert stored(database).content_truncated is False
+
+
+async def test_detail_reads_only_comment_authors(repo: ContentRepository, ingest: Ingest) -> None:
+    await ingest(author="Người A", comments=(comment("c1", author="Người B"),))
+    result = await ingest(author="Người A")
+    detail = await repo.post_detail(result.post_id)
+    assert detail is not None
+    assert [c.author for c in detail.comments] == ["Người B"]

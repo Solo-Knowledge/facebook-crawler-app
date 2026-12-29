@@ -87,9 +87,9 @@ def test_datetimes_come_back_as_utc(tmp_path: Path) -> None:
 
 def test_naive_datetime_is_rejected(tmp_path: Path) -> None:
     factory = open_database(f"sqlite:///{tmp_path / 'n.db'}")
-    with pytest.raises((ValueError, StatementError)) as caught, factory.begin() as session:
+    with pytest.raises(StatementError) as caught, factory.begin() as session:
         session.add(_group(datetime(2026, 1, 1, 0, 0)))
-    assert isinstance(caught.value, ValueError) or isinstance(caught.value.orig, ValueError)  # type: ignore[union-attr]
+    assert isinstance(caught.value.orig, ValueError)
 
 
 def test_connections_enforce_pragmas(tmp_path: Path) -> None:
