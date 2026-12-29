@@ -188,3 +188,22 @@ async def test_pause_and_resume_a_session(app_page: LiveApp) -> None:
     await line.get_by_role("button", name="Tiếp tục").click()
     await expect(line.locator(".tag", has_text="Tạm dừng")).to_have_count(0)
     assert live.errors == []
+
+
+async def test_a_limit_can_be_cleared_and_typed_again(app_page: LiveApp) -> None:
+    live = app_page
+    await two_groups(live)
+    dialog = await open_profiles(live)
+    box = dialog.get_by_label("Số bài đọc bình luận mỗi lượt")
+    await expect(box).to_have_value("20")
+    await box.fill("")
+    await expect(box).to_have_value("")
+    await expect(dialog.get_by_label("Đọc bình luận", exact=True)).to_be_checked()
+    await box.press_sequentially("5")
+    await dialog.get_by_label(CAP, exact=True).fill("")
+    await dialog.get_by_label("Tên bộ cấu hình").fill("Ít bình luận")
+    await expect(dialog.get_by_label(CAP, exact=True)).to_have_value("50")  # empty is not kept
+    await dialog.get_by_role("button", name="Tạo bộ", exact=True).click()
+    await expect(dialog.get_by_role("row").filter(has_text="Ít bình luận")).to_be_visible()
+    stored = {p.name: p.limits for p in await live.services.profiles.list()}["Ít bình luận"]
+    assert (stored.comment_posts, stored.max_posts) == (5, 50)

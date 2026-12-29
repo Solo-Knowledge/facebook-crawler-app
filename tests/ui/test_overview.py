@@ -162,3 +162,15 @@ async def test_landing_depends_on_the_setup(app_page: LiveApp) -> None:
     await expect(
         page.get_by_role("navigation", name="Menu chính").locator('[aria-current="page"]')
     ).to_have_text("Tổng quan")
+
+
+async def test_an_expired_session_opens_the_overview_not_the_setup(app_page: LiveApp) -> None:
+    live, page = app_page, app_page.page
+    session = live.make_session()
+    await live.services.sessions.start()
+    target = await live.add_group(session)
+    await live.seed_run(target)
+    await live.services.accounts.set_status(session, "LOGIN_REQUIRED", datetime.now(UTC))
+    await live.open()
+    await expect(page.get_by_role("heading", level=1, name="Tổng quan")).to_be_visible()
+    await expect(page.get_by_text("cần đăng nhập lại")).to_be_visible()

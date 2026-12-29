@@ -38,6 +38,8 @@ def check(**given: object) -> list[Attention]:
     base: dict[str, object] = {
         "browser_path": "/b",
         "halted_reason": None,
+        "halted_by_browser": True,
+        "skipped": frozenset(),
         "sessions": [],
         "targets": [],
         "latest": {},
@@ -163,3 +165,17 @@ def test_order_is_fixed() -> None:
         "RUN_FAILED",
         "DISK_LOW",
     ]
+
+
+def test_a_group_skipped_for_its_limits_is_named_and_the_browser_is_not_blamed() -> None:
+    s = session()
+    t, off = target(s.id), target(s.id, enabled=False)
+    items = check(sessions=[s], targets=[t, off], skipped=frozenset({t.id, off.id}))
+    assert codes(items) == ["GROUP_SKIPPED"]
+    assert (items[0].subject, items[0].target_id) == (t.name, t.id)
+
+
+def test_a_halt_that_is_not_the_browser_is_told_with_its_reason() -> None:
+    items = check(halted_reason="File cấu hình hỏng", halted_by_browser=False)
+    assert codes(items) == ["QUEUE_HALTED"]
+    assert "File cấu hình hỏng" in items[0].detail

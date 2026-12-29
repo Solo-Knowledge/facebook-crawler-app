@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
+from pathlib import PureWindowsPath
 from typing import Protocol
 
 TITLE = "Facebook Crawler"
@@ -41,3 +42,16 @@ def usable_webview2(versions: Iterable[object]) -> bool:
         if text and text != "0.0.0.0":
             return True
     return False
+
+
+def own_window(windows: Iterable[tuple[int, str | None]], program: str) -> int | None:
+    """The first window that a copy of `program` owns, or None.
+
+    `windows` pairs each window with the program file of its process, None when unknown. Only
+    the file name counts: the app may run from another folder on the same data.
+    """
+    name = PureWindowsPath(program).name.casefold()
+    for window, owner in windows:
+        if owner is not None and PureWindowsPath(owner).name.casefold() == name:
+            return window
+    return None

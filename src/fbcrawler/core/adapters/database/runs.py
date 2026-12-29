@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, cast
@@ -86,6 +86,20 @@ class RunRepository:
     async def latest_finished(self) -> dict[UUID, RunView]:
         """The newest finished run of every group; interrupted runs are not finished."""
         return await transact(self._factory, _latest_finished, write=False)
+
+    async def any_finished_step(self, kind: str, results: Collection[RunResult]) -> bool:
+        """Whether any finished run, however old, has a step of `kind` with one of `results`."""
+        query = (
+            select(CrawlAttempt.id)
+            .join(CrawlRun, CrawlRun.id == CrawlAttempt.run_id)
+            .where(
+                CrawlRun.finished_at.is_not(None),
+                CrawlAttempt.work_kind == kind,
+                CrawlAttempt.runtime_status.in_([r.value for r in results]),
+            )
+            .limit(1)
+        )
+        return await transact(self._factory, lambda s: s.scalar(query) is not None, write=False)
 
     async def get(self, run_id: UUID) -> RunView | None:
         found = await transact(self._factory, lambda s: _views(s, run_id, 1), write=False)

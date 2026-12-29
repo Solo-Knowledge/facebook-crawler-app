@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from datetime import date, datetime
 from enum import Enum
+from typing import Annotated
 from uuid import UUID
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, StringConstraints, field_validator
 
 
 class ErrorBody(BaseModel):
@@ -300,7 +301,8 @@ class BrowsersOut(BaseModel):
 
 
 class BrowserTestBody(BaseModel):
-    path: str = Field(min_length=1)
+    # Stripped like the saved path, so that setup sees the same path in both.
+    path: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
 
 # -- reports ------------------------------------------------------------------------------

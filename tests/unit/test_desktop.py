@@ -28,6 +28,7 @@ from fbcrawler.core.domain.observations import Observation, PostDraft
 from fbcrawler.core.domain.results import RunResult
 from fbcrawler.desktop import app
 from fbcrawler.desktop.app import run
+from fbcrawler.desktop.shell import TITLE, own_window
 
 CLOSE_QUESTION = "Đang crawl. Đóng app sẽ dừng lượt đang chạy; bài đã đọc vẫn được giữ. Đóng app?"
 IN_BROWSER = "App đang chạy trong trình duyệt. Bấm OK để tắt app."
@@ -541,3 +542,30 @@ def test_browser_version_runs_without_a_console_window(
     monkeypatch.setattr(installed.subprocess, "run", fake_run)
     assert installed.browser_version(tmp_path / "chrome") == "1.2.3.4"
     assert seen[0]["creationflags"] == 0x123
+
+
+def test_only_a_window_of_this_program_is_brought_to_the_front() -> None:
+    explorer = (1, r"C:\Windows\explorer.exe")
+    unknown = (2, None)
+    app = (3, r"D:\Khác\facebookcrawler.EXE")
+    program = r"C:\FacebookCrawler\FacebookCrawler.exe"
+    assert own_window([explorer, unknown, app], program) == 3
+    assert own_window([explorer, unknown], program) is None
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="real Win32 windows")
+def test_windows_are_told_apart_by_the_program_that_owns_them() -> None:
+    import ctypes
+
+    from fbcrawler.desktop.windows import WindowsShell
+
+    user32 = ctypes.WinDLL("user32", use_last_error=True)  # type: ignore[attr-defined,unused-ignore]
+    user32.CreateWindowExW.restype = ctypes.c_void_p
+    user32.DestroyWindow.argtypes = (ctypes.c_void_p,)
+    handle = user32.CreateWindowExW(0, "STATIC", TITLE, 0, 0, 0, 10, 10, None, None, None, None)
+    assert handle
+    try:
+        assert WindowsShell().find_running() == handle
+        assert WindowsShell(program=r"C:\x\FacebookCrawler.exe").find_running() is None
+    finally:
+        user32.DestroyWindow(handle)

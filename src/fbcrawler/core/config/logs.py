@@ -11,7 +11,8 @@ from pathlib import Path
 from fbcrawler.core.config.redaction import RedactionFilter
 
 LOG_FILE = "app.log"
-_ROTATED = re.compile(r"^app\.log\.\d{4}-\d{2}-\d{2}$")
+# The numbered names (app.log.1) were left behind by the trial build.
+_ROTATED = re.compile(r"^app\.log\.(\d{4}-\d{2}-\d{2}|\d+)$")
 _LOGGERS = ("fbcrawler", "uvicorn")
 
 

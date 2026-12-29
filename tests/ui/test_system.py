@@ -43,11 +43,14 @@ async def test_log_days_save_and_the_folder_opens(
     opened: list[object] = []
     monkeypatch.setattr(system, "open_folder", opened.append)
     await open_system(live)
+    # Enabled once the saved settings are in the form; before that they would replace the typing.
+    await expect(page.get_by_role("button", name="Lưu thay đổi")).to_be_enabled()
     await page.get_by_label("Giữ nhật ký (ngày)").fill("14")
     await page.get_by_role("button", name="Lưu thay đổi").click()
     await expect(page.get_by_role("status").filter(has_text="Đã lưu")).to_be_visible()
     assert live.services.settings.load().log_days == 14
-    await page.get_by_role("button", name="Mở thư mục nhật ký").click()
+    async with page.expect_response("**/api/system/open-logs"):
+        await page.get_by_role("button", name="Mở thư mục nhật ký").click()
     await expect(page.get_by_role("alert")).to_have_count(0)
     assert opened == [live.services.paths.logs]
     assert live.errors == []

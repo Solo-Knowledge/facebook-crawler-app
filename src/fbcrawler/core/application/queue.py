@@ -49,6 +49,8 @@ class QueueSnapshot:
     current: CurrentRun | None
     waiting: tuple[UUID, ...]
     halted_reason: str | None
+    halted_by_browser: bool  # whether the browser is what stopped the queue
+    skipped: frozenset[UUID]  # groups whose limits could not be read, until asked for again
 
 
 class CrawlQueue:
@@ -70,12 +72,20 @@ class CrawlQueue:
         self._crawl: asyncio.Task[UUID] | None = None
         self._worker: asyncio.Task[None] | None = None
         self._halted: str | None = None
+        self._halted_by_browser = False
+        self._skipped: set[UUID] = set()
         self._closed = False
 
     # -- reading ----------------------------------------------------------------
 
     def snapshot(self) -> QueueSnapshot:
-        return QueueSnapshot(self._current, tuple(self._waiting), self._halted)
+        return QueueSnapshot(
+            self._current,
+            tuple(self._waiting),
+            self._halted,
+            self._halted is not None and self._halted_by_browser,
+            frozenset(self._skipped),
+        )
 
     # -- changing ---------------------------------------------------------------
 
@@ -83,6 +93,7 @@ class CrawlQueue:
         """Queue the groups that are not already waiting or running; return how many."""
         if self._closed:
             return 0
+        self._skipped.difference_update(target_ids)
         added = 0
         for target_id in target_ids:
             busy = self._current is not None and self._current.target_id == target_id
@@ -156,16 +167,26 @@ class CrawlQueue:
                 self._current = None
                 self._crawl = None
 
+    def _halt(self, reason: str, *, by_browser: bool = False) -> None:
+        self._halted = reason
+        self._halted_by_browser = by_browser
+
     async def _run_one(self, target_id: UUID) -> None:
         try:
             settings = self._settings.load()  # fresh for every group
-            limits = await self._limits_of(target_id)  # so are the group's limits
         except SettingsError as error:
-            self._halted = str(error)  # a Vietnamese message without the file content
+            self._halt(str(error))  # a Vietnamese message without the file content
             return
         except Exception as error:  # noqa: BLE001 - the queue must not die with its task
             log.error("Settings failed: %s", type(error).__name__)
-            self._halted = f"Không đọc được cấu hình ({type(error).__name__})"
+            self._halt(f"Không đọc được cấu hình ({type(error).__name__})")
+            return
+        try:
+            limits = await self._limits_of(target_id)  # fresh as well
+        except Exception as error:  # noqa: BLE001 - only this group is affected
+            # Never crawl with other limits than the chosen ones: skip the group and say so.
+            log.error("Limits failed: %s", type(error).__name__)
+            self._skipped.add(target_id)
             return
 
         def on_progress(run_id: UUID, progress: CrawlProgress) -> None:
@@ -188,6 +209,6 @@ class CrawlQueue:
             return
         failure = crawl.exception()
         if isinstance(failure, BrowserLaunchError):
-            self._halted = str(failure)
+            self._halt(str(failure), by_browser=True)
         elif failure is not None:
             log.error("Crawl failed: %s", type(failure).__name__)

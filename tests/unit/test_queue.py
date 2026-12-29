@@ -229,22 +229,30 @@ async def test_headed_still_comes_from_the_settings_before_each_group(
     await queue.close()
 
 
-async def test_failing_limits_halt_the_queue(
+async def test_failing_limits_skip_only_that_group_until_it_is_asked_for_again(
     store: SettingsStore, caplog: pytest.LogCaptureFixture
 ) -> None:
     crawler = FakeCrawler()
     a, b = uuid4(), uuid4()
+    broken = {a}
 
-    async def broken(target_id: UUID) -> CrawlLimits:
-        raise RuntimeError("secret post text")
+    async def limits_of(target_id: UUID) -> CrawlLimits:
+        if target_id in broken:
+            raise RuntimeError("secret post text")
+        return CrawlLimits()
 
-    queue, _ = make(crawler, store, limits_of=broken)
+    queue, _ = make(crawler, store, limits_of=limits_of)
     queue.add([a, b])
-    await until(lambda: queue.snapshot().halted_reason is not None)
-    assert crawler.started == []
-    assert queue.snapshot().halted_reason == "Không đọc được cấu hình (RuntimeError)"
-    assert queue.snapshot().waiting == (b,)
+    await until(lambda: crawler.started == [b])
+    await until(lambda: queue.snapshot().current is None)
+    snap = queue.snapshot()
+    assert snap.halted_reason is None
+    assert snap.skipped == frozenset({a})
     assert "secret post text" not in caplog.text
+    broken.clear()
+    queue.add([a])
+    assert queue.snapshot().skipped == frozenset()
+    await until(lambda: crawler.started == [b, a])
     await queue.close()
 
 

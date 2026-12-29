@@ -49,13 +49,16 @@ def test_the_log_rolls_over_at_midnight_and_keeps_the_redaction(tmp_path: Path) 
 def test_prune_removes_only_old_rotated_logs(tmp_path: Path) -> None:
     aged(tmp_path / "app.log.2026-01-01", 200)
     aged(tmp_path / "app.log.2026-12-27", 2)
+    aged(tmp_path / "app.log.1", 200)  # the numbered files of the trial build
+    aged(tmp_path / "app.log.5", 2)
     aged(tmp_path / "app.log", 500)
     aged(tmp_path / "notes.txt", 500)
     aged(tmp_path / "app.log.bak", 500)
-    assert prune_logs(tmp_path, 90, NOW) == 1
+    assert prune_logs(tmp_path, 90, NOW) == 2
     assert sorted(p.name for p in tmp_path.iterdir()) == [
         "app.log",
         "app.log.2026-12-27",
+        "app.log.5",
         "app.log.bak",
         "notes.txt",
     ]

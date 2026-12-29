@@ -163,3 +163,18 @@ def test_a_failed_startup_says_where_the_log_is(recorder: Recorder, tmp_path: Pa
 def test_stop_without_start_does_nothing(recorder: Recorder, tmp_path: Path) -> None:
     AppServer(recorder.services, TOKEN, tmp_path).stop()
     assert recorder.closed == 0
+
+
+def test_a_start_that_takes_too_long_still_closes_the_services(
+    recorder: Recorder, tmp_path: Path
+) -> None:
+    start = recorder.services.start
+
+    async def slow() -> None:
+        await asyncio.sleep(1)
+        await start()
+
+    recorder.services.start = slow  # type: ignore[method-assign]
+    with pytest.raises(ServerStartError):
+        AppServer(recorder.services, TOKEN, tmp_path).start(timeout=0.2)
+    assert recorder.closed == 1

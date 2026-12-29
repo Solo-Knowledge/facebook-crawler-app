@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, useState } from "react";
 import type { Schemas } from "../api/client";
 
 export type Limits = Schemas["LimitsBody"];
@@ -15,10 +15,40 @@ export const DEFAULT_LIMITS: Limits = {
 /** Reading comments is on again with this many posts. */
 const COMMENT_POSTS_ON = 20;
 
-const whole = (text: string): number => {
-  const n = Math.floor(Number(text));
-  return Number.isFinite(n) ? n : 0;
-};
+/**
+ * A whole number from 1 up. What is typed stays in the box while it is edited; an empty box or a
+ * number below 1 is never passed on, and leaving the box shows the last good number again.
+ */
+function NumberField({
+  id,
+  label,
+  value,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  value: number;
+  onChange: (next: number) => void;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  return (
+    <div className="field">
+      <label htmlFor={id}>{label}</label>
+      <input
+        id={id}
+        type="number"
+        min={1}
+        value={draft ?? value}
+        onChange={(event) => {
+          setDraft(event.target.value);
+          const next = Math.floor(Number(event.target.value));
+          if (Number.isFinite(next) && next >= 1) onChange(next);
+        }}
+        onBlur={() => setDraft(null)}
+      />
+    </div>
+  );
+}
 
 /** The five limits of a crawl. The time shows in minutes and is stored in seconds. */
 export function LimitsFields({
@@ -33,46 +63,30 @@ export function LimitsFields({
   const commentsOn = value.comment_posts > 0;
   return (
     <div className="grid">
-      <div className="field">
-        <label htmlFor={`${id}-posts`}>Số bài mỗi lượt</label>
-        <input
-          id={`${id}-posts`}
-          type="number"
-          min={1}
-          value={value.max_posts}
-          onChange={(event) => set({ max_posts: whole(event.target.value) })}
-        />
-      </div>
-      <div className="field">
-        <label htmlFor={`${id}-scrolls`}>Số lần cuộn mỗi lượt</label>
-        <input
-          id={`${id}-scrolls`}
-          type="number"
-          min={1}
-          value={value.max_scrolls}
-          onChange={(event) => set({ max_scrolls: whole(event.target.value) })}
-        />
-      </div>
-      <div className="field">
-        <label htmlFor={`${id}-minutes`}>Thời gian tối đa mỗi lượt (phút)</label>
-        <input
-          id={`${id}-minutes`}
-          type="number"
-          min={1}
-          value={Math.round(value.step_seconds / 60)}
-          onChange={(event) => set({ step_seconds: whole(event.target.value) * 60 })}
-        />
-      </div>
-      <div className="field">
-        <label htmlFor={`${id}-per-post`}>Bình luận tối đa mỗi bài</label>
-        <input
-          id={`${id}-per-post`}
-          type="number"
-          min={1}
-          value={value.max_comments_per_post}
-          onChange={(event) => set({ max_comments_per_post: whole(event.target.value) })}
-        />
-      </div>
+      <NumberField
+        id={`${id}-posts`}
+        label="Số bài mỗi lượt"
+        value={value.max_posts}
+        onChange={(max_posts) => set({ max_posts })}
+      />
+      <NumberField
+        id={`${id}-scrolls`}
+        label="Số lần cuộn mỗi lượt"
+        value={value.max_scrolls}
+        onChange={(max_scrolls) => set({ max_scrolls })}
+      />
+      <NumberField
+        id={`${id}-minutes`}
+        label="Thời gian tối đa mỗi lượt (phút)"
+        value={Math.round(value.step_seconds / 60)}
+        onChange={(minutes) => set({ step_seconds: minutes * 60 })}
+      />
+      <NumberField
+        id={`${id}-per-post`}
+        label="Bình luận tối đa mỗi bài"
+        value={value.max_comments_per_post}
+        onChange={(max_comments_per_post) => set({ max_comments_per_post })}
+      />
       <label className="inline">
         <input
           type="checkbox"
@@ -82,16 +96,12 @@ export function LimitsFields({
         Đọc bình luận
       </label>
       {commentsOn && (
-        <div className="field">
-          <label htmlFor={`${id}-comment-posts`}>Số bài đọc bình luận mỗi lượt</label>
-          <input
-            id={`${id}-comment-posts`}
-            type="number"
-            min={1}
-            value={value.comment_posts}
-            onChange={(event) => set({ comment_posts: whole(event.target.value) })}
-          />
-        </div>
+        <NumberField
+          id={`${id}-comment-posts`}
+          label="Số bài đọc bình luận mỗi lượt"
+          value={value.comment_posts}
+          onChange={(comment_posts) => set({ comment_posts })}
+        />
       )}
     </div>
   );

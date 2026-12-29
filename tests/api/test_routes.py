@@ -10,6 +10,7 @@ from uuid import UUID, uuid4
 
 import pytest
 
+from fbcrawler.api.routes import system
 from fbcrawler.core.adapters.browser.profile_lock import ProfileLock
 from fbcrawler.core.application.sessions import JoinedGroups, SessionNotFoundError
 from fbcrawler.core.config.settings import CrawlLimits
@@ -283,7 +284,6 @@ async def test_setup_run_needs_a_finished_run_that_read_posts(
 async def test_browser_test_records_the_tested_path(
     env: Env, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from fbcrawler.api.routes import system
     from fbcrawler.core.adapters.browser.installed import BrowserLaunchError
 
     async def fake_try(path: str) -> str:
@@ -299,6 +299,48 @@ async def test_browser_test_records_the_tested_path(
     started = await env.client.post("/api/browsers/test", json={"path": "/x/chrome"})
     assert (await wait_for(env, started.json()["id"]))["status"] == "DONE"
     assert env.services.settings.load().tested_browser == "/x/chrome"
+
+
+async def test_spaces_around_a_browser_path_do_not_undo_the_test(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tried: list[str] = []
+
+    async def fake_try(path: str) -> str:
+        tried.append(path)
+        return "Mở được"
+
+    monkeypatch.setattr(system, "try_browser", fake_try)
+    started = await env.client.post("/api/browsers/test", json={"path": "  /x/chrome "})
+    await wait_for(env, started.json()["id"])
+    body = {"browser_path": " /x/chrome  ", "headed_crawl": False}
+    assert (await env.client.put("/api/system", json=body)).status_code == 200
+    assert tried == ["/x/chrome"]
+    assert (await env.client.get("/api/setup")).json()["browser"] is True
+    blank = await env.client.post("/api/browsers/test", json={"path": "   "})
+    assert_error(blank, 422, "VALIDATION_ERROR")
+
+
+async def test_a_browser_test_that_ends_while_the_path_is_saved_is_kept(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def reset() -> None:  # the browser test ends while the sessions are reset
+        env.set_tested("/x/chrome")
+
+    monkeypatch.setattr(env.services.accounts, "reset_all", reset)
+    body = {"browser_path": "/x/chrome", "headed_crawl": False}
+    assert (await env.client.put("/api/system", json=body)).status_code == 200
+    saved = env.services.settings.load()
+    assert (saved.browser_path, saved.tested_browser) == ("/x/chrome", "/x/chrome")
+
+
+async def test_setup_run_is_not_forgotten_after_many_failed_runs(env: Env) -> None:
+    await seed_feed_run(env, RunResult.COMPLETE)
+    [target] = await env.services.targets.list()
+    for _ in range(205):
+        run_id = await env.services.runs.start(target.id, uuid4(), {}, session_name="s")
+        await env.services.runs.finish(run_id)
+    assert (await env.client.get("/api/setup")).json()["run"] is True
 
 
 async def test_check_runs_as_an_operation(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -483,7 +525,6 @@ async def test_system_says_where_the_data_is(env: Env) -> None:
 
 
 async def test_browser_test_is_an_operation(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
-    from fbcrawler.api.routes import system
 
     async def fake_try(path: str) -> str:
         assert path == "/x/chrome"
@@ -497,7 +538,6 @@ async def test_browser_test_is_an_operation(env: Env, monkeypatch: pytest.Monkey
 
 
 async def test_browser_list(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
-    from fbcrawler.api.routes import system
     from fbcrawler.core.adapters.browser.installed import InstalledBrowser
 
     monkeypatch.setattr(
@@ -862,7 +902,6 @@ async def test_log_days_out_of_range_is_refused(env: Env) -> None:
 
 
 async def test_open_logs_opens_the_folder(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
-    from fbcrawler.api.routes import system
 
     opened: list[Path] = []
     monkeypatch.setattr(system, "open_folder", opened.append)
@@ -872,7 +911,6 @@ async def test_open_logs_opens_the_folder(env: Env, monkeypatch: pytest.MonkeyPa
 
 
 async def test_open_logs_failure_is_a_conflict(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
-    from fbcrawler.api.routes import system
 
     def boom(path: Path) -> None:
         raise OSError("no opener")

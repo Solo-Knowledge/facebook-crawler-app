@@ -153,7 +153,7 @@ export function System() {
           <p className="muted">Đang đọc dung lượng…</p>
         )}
         <p className="muted">
-          Khi ổ đĩa còn dưới 1 GB, app ngừng tải ảnh và video; việc đọc nội dung vẫn tiếp tục.
+          Khi ổ đĩa còn dưới 1 GB, app nhắc ở màn hình Tổng quan. Bản này chưa tải ảnh và video.
         </p>
         <div className="actions left">
           <button type="button" onClick={() => void disk.refetch()}>

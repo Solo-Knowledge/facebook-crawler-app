@@ -32,7 +32,6 @@ NEW_LOGIN = "new-login"
 COOKIE_IMPORT = "cookie-import"
 FEED_STEP = "DISCOVER"
 READ_POSTS = {RunResult.FIRST, RunResult.COMPLETE, RunResult.PARTIAL}
-RUNS_CHECKED = 200  # the newest runs are enough to tell whether any read posts
 _CHECK_MESSAGES = {
     "READY": "Session còn dùng được",
     "LOGIN_REQUIRED": "Session cần đăng nhập lại",
@@ -56,11 +55,7 @@ def _start(
 @router.get("/setup", response_model=SetupOut)
 async def setup(services: Svc) -> SetupOut:
     settings = services.settings.load()
-    run = any(
-        view.finished_at is not None
-        and any(step.kind == FEED_STEP and step.result in READ_POSTS for step in view.steps)
-        for view in await services.runs.list(RUNS_CHECKED)
-    )
+    run = await services.runs.any_finished_step(FEED_STEP, READ_POSTS)
     return SetupOut(
         # A finished run that read posts proves the browser opens, whatever the settings say.
         browser=run

@@ -75,7 +75,9 @@ function Screen({ route }: { route: string }) {
 export function App() {
   const [raw] = useRoute();
   const setup = useSetup();
-  // An empty address opens the overview once all four setup steps are done, else the setup.
+  // An empty address opens the overview once a run has read posts, which needs every setup step,
+  // else the setup. The other steps are not asked again: a session that expires later belongs to
+  // the overview, which says what to do about it.
   // When the setup cannot be read the groups open, so the page is never left blank. The choice
   // is made once: later changes (a step finishing) must not move the page under the user.
   const [landing, setLanding] = useState<string | null>(null);
@@ -83,9 +85,7 @@ export function App() {
     if (landing !== null) return;
     const first = setup.data;
     if (first) {
-      setLanding(
-        first.browser && first.session && first.group && first.run ? "tong-quan" : "thiet-lap",
-      );
+      setLanding(first.run ? "tong-quan" : "thiet-lap");
     } else if (setup.isError) {
       setLanding("nhom");
     }

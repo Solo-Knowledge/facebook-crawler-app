@@ -3,7 +3,7 @@ leaves the list on the next read."""
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -45,6 +45,8 @@ def attention(
     *,
     browser_path: str | None,
     halted_reason: str | None,
+    halted_by_browser: bool,
+    skipped: Collection[UUID],
     sessions: Sequence[SessionView],
     targets: Sequence[Target],
     latest: Mapping[UUID, RunView],
@@ -56,12 +58,14 @@ def attention(
         items.append(
             Attention("BROWSER_NOT_SET", "Trình duyệt", "Chưa chọn trình duyệt để chạy nhóm")
         )
-    if halted_reason is not None or any(
+    if (halted_reason is not None and halted_by_browser) or any(
         _any_step_reason(latest.get(t.id), "BROWSER_FAILED") for t in enabled
     ):
         items.append(
             Attention("BROWSER_FAILED", "Trình duyệt", "Không mở được trình duyệt đã chọn")
         )
+    if halted_reason is not None and not halted_by_browser:
+        items.append(Attention("QUEUE_HALTED", "Hàng chờ", f"Hàng chờ đã dừng: {halted_reason}"))
     for code, status, what in (
         ("SESSION_LOGIN", "LOGIN_REQUIRED", "cần đăng nhập lại"),
         ("SESSION_CHALLENGED", "CHALLENGED", "cần xác minh"),
@@ -75,6 +79,10 @@ def attention(
     for t in enabled:
         if t.session_id is None or t.session_id not in known:
             items.append(Attention("GROUP_NO_SESSION", t.name, "Nhóm chưa có session", t.id))
+    for t in enabled:
+        if t.id in skipped:
+            detail = "Không đọc được cấu hình của nhóm nên lượt vừa rồi bị bỏ qua; hãy chạy lại"
+            items.append(Attention("GROUP_SKIPPED", t.name, detail, t.id))
     for t in enabled:
         run = latest.get(t.id)
         reason = _feed_failure(run)

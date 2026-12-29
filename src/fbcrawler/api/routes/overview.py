@@ -18,9 +18,12 @@ router = APIRouter()
 
 @router.get("/overview", response_model=OverviewOut)
 async def overview(services: Svc) -> OverviewOut:
+    queue = services.queue.snapshot()
     items = attention(
         browser_path=services.settings.load().browser_path,
-        halted_reason=services.queue.snapshot().halted_reason,
+        halted_reason=queue.halted_reason,
+        halted_by_browser=queue.halted_by_browser,
+        skipped=queue.skipped,
         sessions=await services.sessions.list(),
         targets=await services.targets.list(),
         latest=await services.runs.latest_finished(),

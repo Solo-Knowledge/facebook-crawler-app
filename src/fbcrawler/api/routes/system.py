@@ -54,12 +54,6 @@ async def get_system(services: Svc) -> SystemOut:
 async def put_system(body: SystemUpdate, services: Svc) -> SystemOut:
     current = services.settings.load()
     browser = (body.browser_path or "").strip() or None
-    updated = replace(
-        current,
-        browser_path=browser,
-        headed_crawl=body.headed_crawl,
-        log_days=body.log_days if body.log_days is not None else current.log_days,
-    )
     if browser != current.browser_path:
         # Groups that only wait do not block: a queue halted by a bad browser needs this change.
         crawling = services.queue.snapshot().current is not None
@@ -72,6 +66,14 @@ async def put_system(body: SystemUpdate, services: Svc) -> SystemOut:
         # Another browser may not hold the logins: every session must be checked again. This
         # goes first, so that a failure never leaves READY next to a browser nobody checked.
         await services.accounts.reset_all()
+    # Read again: a browser test may have ended, and saved its path, during the reset.
+    current = services.settings.load()
+    updated = replace(
+        current,
+        browser_path=browser,
+        headed_crawl=body.headed_crawl,
+        log_days=body.log_days if body.log_days is not None else current.log_days,
+    )
     services.settings.save(updated)
     prune_logs(services.paths.logs, updated.log_days, datetime.now().astimezone())
     return _system_out(services, updated)

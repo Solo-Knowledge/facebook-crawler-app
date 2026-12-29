@@ -8,6 +8,8 @@ type Item = OverviewData["attention"][number];
 const BUTTONS: Record<string, { text: string; to: (item: Item) => string }> = {
   BROWSER_NOT_SET: { text: "Chọn trình duyệt", to: () => "he-thong" },
   BROWSER_FAILED: { text: "Mở Hệ thống", to: () => "he-thong" },
+  QUEUE_HALTED: { text: "Xem hàng chờ", to: () => "nhom" },
+  GROUP_SKIPPED: { text: "Mở Nhóm", to: () => "nhom" },
   SESSION_LOGIN: { text: "Đăng nhập", to: () => "session" },
   SESSION_CHALLENGED: { text: "Xác minh", to: () => "session" },
   GROUP_NO_SESSION: { text: "Chọn session", to: () => "nhom" },
