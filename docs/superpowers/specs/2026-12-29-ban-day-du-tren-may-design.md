@@ -1,6 +1,6 @@
 # Thiết kế: app đầy đủ chạy trên máy Windows của chủ dự án
 
-Ngày: 2026-12-29. Trạng thái: chờ chủ dự án duyệt.
+Ngày: 2026-12-29. Trạng thái: chủ dự án đã duyệt ngày 2026-12-29.
 
 Tài liệu này là bước tiếp theo của [bản dùng thử](2026-12-29-ban-dung-thu-design.md) và bổ sung cho [thiết kế giai đoạn 1](2026-12-28-facebook-crawler-app-design.md) (gọi tắt là "thiết kế chính"). Chỗ nào không nói khác thì theo thiết kế chính.
 
