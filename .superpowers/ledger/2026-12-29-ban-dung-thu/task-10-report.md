@@ -1,7 +1,0 @@
-# Task 10 report
-Status: DONE_WITH_CONCERNS.
-RED: 9 tests failed before implementation (window.__PENDING__ missing, stop/cancel errors not shown, javascript: permalink linked). GREEN: tests/ui 22 passed; check, build, ruff, ruff format, mypy clean.
-Implemented: web/src/pending/{features,samples,Pending,SampleBanner}, BarChart, Overview, Reports, screens/pending/*; openers (data-opens) on Session/Nhom/Luot chay/He thong; menu worker label "Chua trien khai".
-Review fixes: (a) stop and cancel errors shown in role=alert, tests added; (b) FacebookLink only for https://, test added; (c) SKIPPED: API has only GET /operations/{id}, no list endpoint; (d) eslint-disable removed (no eslint in project).
-Decisions: reports use stacked sections, not tabs (tab buttons would be disabled inside the locked fieldset); sample banner is sticky on overview/reports, shown at both ends of the upcoming/failed-files cards; existing test button "Dung tat ca" made exact=True because the menu has "Tam dung tat ca"; Runs order: current, upcoming, history, failed files; disk is read-only text plus a locked button (1 GB threshold is fixed per design).
-Screenshots in /tmp/shots (1280 and 800): I looked at tong-quan-1280, luot-chay-800, dlg-schedule-800, he-thong-1280. Seen: nav worker label wrapped badly, fixed with CSS afterwards but not re-viewed. Not viewed: bao-cao, nhom, session, other dialogs. Not a substitute for human review.
