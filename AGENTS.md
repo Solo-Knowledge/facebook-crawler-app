@@ -17,7 +17,7 @@ uv run --locked --all-groups python scripts/build_probe.py  # package the probe
 ## Layout
 
 - `src/fbcrawler/core/domain`: pure Python, standard library only (enforced by `tests/unit/test_boundaries.py`).
-- `src/fbcrawler/core/adapters/browser`: Playwright. Always launch with `channel="chromium"`, headed and headless, so both use the same browser build.
+- `src/fbcrawler/core/adapters/browser`: Playwright. The app launches the browser at the configured path (`executable_path`), headed and headless, so both use the same build; only `probe` uses `channel="chromium"`.
 - `src/fbcrawler/probe`, `packaging/probe.spec`: the probe and how it is packaged.
 - `reference/fbcli-0.1.15`: read-only copy of the old CLI to port from. Never import, run or edit it. Its known bugs are listed in section 5 of the design.
 

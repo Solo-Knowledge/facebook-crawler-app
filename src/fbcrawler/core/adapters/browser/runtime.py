@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 from collections.abc import Awaitable, Callable, Coroutine
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 from uuid import UUID
 
@@ -13,6 +14,11 @@ from playwright.async_api import BrowserContext, Playwright, async_playwright
 
 from fbcrawler.core.adapters.browser.facebook.comments import refresh_comments
 from fbcrawler.core.adapters.browser.facebook.feed import scan_feed
+from fbcrawler.core.adapters.browser.installed import (
+    BrowserLaunchError,
+    browser_version,
+    supported_version,
+)
 from fbcrawler.core.adapters.browser.profile_lock import ProfileLock
 from fbcrawler.core.config.paths import Paths
 from fbcrawler.core.domain.crawl import CrawlConfig, ScanOutcome
@@ -46,8 +52,10 @@ class _Session:
 class BrowserRuntime:
     """Manages Playwright async browser contexts per profile."""
 
-    def __init__(self, paths: Paths) -> None:
+    def __init__(self, paths: Paths, browser_path: Callable[[], str | None] | None = None) -> None:
         self._paths = paths
+        # None keeps Playwright's own Chromium; otherwise it is read again on every open.
+        self._browser_path = browser_path
         self._driver: Playwright | None = None
         self._sessions: dict[UUID, _Session] = {}
         # Guards the shared driver against concurrent start and stop.
@@ -56,7 +64,8 @@ class BrowserRuntime:
     async def open(self, profile: Profile, headed: bool = False) -> BrowserRef:
         """Lock the profile and launch its browser context.
 
-        Raises SessionBusyError if the profile is already open anywhere.
+        Raises SessionBusyError if the profile is already open anywhere, and
+        BrowserLaunchError if the configured browser is missing or does not start.
         """
         lock = ProfileLock(self._paths, profile.id)
         lock.acquire()
@@ -111,6 +120,18 @@ class BrowserRuntime:
     async def _launch(self, profile: Profile, headed: bool) -> BrowserContext:
         profile_dir = self._paths.profiles / profile.relative_path
         profile_dir.mkdir(parents=True, exist_ok=True)
+        options: dict[str, Any] = {"channel": "chromium"}
+        path: str | None = None
+        if self._browser_path is not None:
+            path = self._browser_path()
+            if path is None or not Path(path).is_file():
+                raise BrowserLaunchError(
+                    path,
+                    None,
+                    supported_version(),
+                    "Chưa chọn trình duyệt" if path is None else "Không tìm thấy trình duyệt",
+                )
+            options = {"executable_path": path}
         try:
             if self._driver is None:
                 self._driver = await _uninterrupted(
@@ -118,12 +139,19 @@ class BrowserRuntime:
                 )
             return await _uninterrupted(
                 self._driver.chromium.launch_persistent_context(
-                    user_data_dir=str(profile_dir), channel="chromium", headless=not headed
+                    user_data_dir=str(profile_dir), headless=not headed, **options
                 ),
                 lambda context: context.close(),
             )
-        except BaseException:
+        except BaseException as error:
             await self._stop_idle_driver()
+            if path is not None and isinstance(error, Exception):
+                raise BrowserLaunchError(
+                    path,
+                    browser_version(Path(path)),
+                    supported_version(),
+                    "Không khởi động được trình duyệt",
+                ) from error
             raise
 
     async def _close(self, ref: BrowserRef) -> None:
