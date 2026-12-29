@@ -5,15 +5,18 @@ description = "Facebook group crawler app"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    "fastapi>=0.170.1",
     "playwright>=1.49,<2",
     "portalocker>=3,<4",
     "psutil>=7.2.2",
     "sqlalchemy>=2,<3",
     "tzdata>=2024.1; sys_platform == 'win32'",
+    "uvicorn>=0.58.0",
 ]
 
 [project.scripts]
 fbcrawler-probe = "fbcrawler.probe.cli:main"
+fbcrawler-app = "fbcrawler.api.cli:main"
 
 [build-system]
 requires = ["hatchling"]
@@ -33,6 +36,7 @@ dev = [
     "ruff>=0.11,<1",
     "mypy>=1.14,<2",
     "types-psutil>=7.2.2.20261223",
+    "httpx>=0.29.0",
 ]
 build = [
     "pyinstaller>=6,<7",

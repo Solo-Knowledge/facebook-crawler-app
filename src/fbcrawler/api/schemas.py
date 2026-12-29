@@ -1,0 +1,237 @@
+"""Request and response bodies. Error bodies are always `ErrorBody`."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from enum import Enum
+from uuid import UUID
+
+from pydantic import BaseModel, Field
+
+
+class ErrorBody(BaseModel):
+    code: str
+    message: str
+
+
+class ApiError(Exception):
+    """An error the caller is told about, with a Vietnamese message that quotes no content."""
+
+    def __init__(self, status: int, code: str, message: str) -> None:
+        super().__init__(code)
+        self.status = status
+        self.code = code
+        self.message = message
+
+
+# -- operations ---------------------------------------------------------------------------
+
+
+class OperationStatus(str, Enum):
+    RUNNING = "RUNNING"
+    DONE = "DONE"
+    FAILED = "FAILED"
+    CANCELLED = "CANCELLED"
+
+
+class JoinedGroup(BaseModel):
+    external_id: str
+    name: str | None = None
+    url: str = ""
+
+
+class Operation(BaseModel):
+    id: UUID
+    kind: str
+    session_id: UUID | None
+    status: OperationStatus
+    message: str
+    joined: list[JoinedGroup] | None = None
+    complete: bool | None = None
+
+
+# -- sessions -----------------------------------------------------------------------------
+
+
+class SetupOut(BaseModel):
+    browser: bool
+    session: bool
+    group: bool
+
+
+class SessionOut(BaseModel):
+    id: UUID
+    name: str
+    account_id: str
+    status: str
+    checked_at: datetime | None
+    group_count: int
+    busy: bool
+
+
+class LoginBody(BaseModel):
+    session_id: UUID | None = None
+
+
+# -- groups -------------------------------------------------------------------------------
+
+
+class GroupOut(BaseModel):
+    id: UUID
+    external_id: str
+    name: str
+    url: str
+    session_id: UUID | None
+    session_name: str | None
+    mark: datetime | None
+    post_count: int
+    state: str | None  # RUNNING | WAITING | None
+
+
+class AddGroupsBody(BaseModel):
+    session_id: UUID
+    urls: list[str] = Field(default_factory=list)
+    joined: list[JoinedGroup] = Field(default_factory=list)
+
+
+class AddedOut(BaseModel):
+    added: int
+
+
+class AssignBody(BaseModel):
+    group_ids: list[UUID]
+    session_id: UUID
+
+
+class RemoveBody(BaseModel):
+    group_ids: list[UUID]
+
+
+# -- runs and the queue -------------------------------------------------------------------
+
+
+class RunBody(BaseModel):
+    group_ids: list[UUID] = Field(min_length=1)
+
+
+class StepOut(BaseModel):
+    kind: str
+    result: str | None
+    label: str
+    reason: str
+    reason_text: str
+    counts: dict[str, int]
+
+
+class RunOut(BaseModel):
+    id: UUID
+    target_id: UUID
+    group_name: str
+    session_name: str
+    started_at: datetime
+    finished_at: datetime | None
+    steps: list[StepOut]
+
+
+class PostOut(BaseModel):
+    id: UUID
+    permalink: str
+    author: str | None
+    content: str | None
+    published_at: datetime | None
+    published_at_raw: str | None
+    change: str
+    comment_count: int
+    media_count: int
+    truncated: bool
+
+
+class CommentOut(BaseModel):
+    id: UUID
+    parent_id: UUID | None
+    author: str | None
+    content: str | None
+    published_at: datetime | None
+    published_at_raw: str | None
+
+
+class PostDetailOut(BaseModel):
+    post: PostOut
+    comments: list[CommentOut]
+
+
+class ProgressOut(BaseModel):
+    step: str
+    posts_seen: int
+    posts_limit: int
+    new: int
+    changed: int
+    unchanged: int
+    comment_posts_done: int
+    comment_posts_total: int
+    comments: int
+
+
+class QueueCurrentOut(BaseModel):
+    target_id: UUID
+    group_name: str
+    run_id: UUID | None
+    started_at: datetime
+    progress: ProgressOut | None
+    stopping: bool
+
+
+class QueueWaitingOut(BaseModel):
+    target_id: UUID
+    group_name: str
+
+
+class QueueOut(BaseModel):
+    current: QueueCurrentOut | None
+    waiting: list[QueueWaitingOut]
+    halted_reason: str | None
+
+
+class StopBody(BaseModel):
+    all: bool = False
+
+
+# -- system -------------------------------------------------------------------------------
+
+
+class LimitsBody(BaseModel):
+    max_posts: int = Field(ge=1)
+    max_scrolls: int = Field(ge=1)
+    max_comments_per_post: int = Field(ge=1)
+    comment_posts: int = Field(ge=0)
+    step_seconds: int = Field(ge=1)
+
+
+class SystemUpdate(BaseModel):
+    browser_path: str | None
+    headed_crawl: bool
+    limits: LimitsBody
+
+
+class SystemOut(BaseModel):
+    browser_path: str | None
+    headed_crawl: bool
+    limits: LimitsBody
+    data_dir: str
+    database_kind: str
+    database_path: str | None
+
+
+class BrowserOut(BaseModel):
+    name: str
+    path: str
+    version: str | None
+
+
+class BrowsersOut(BaseModel):
+    supported_version: str
+    browsers: list[BrowserOut]
+
+
+class BrowserTestBody(BaseModel):
+    path: str = Field(min_length=1)

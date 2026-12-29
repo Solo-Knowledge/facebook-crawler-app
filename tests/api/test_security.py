@@ -1,0 +1,134 @@
+"""Who may call the API: token cookie, Host, Origin, and a token that never reaches a log."""
+
+from __future__ import annotations
+
+import logging
+
+import pytest
+
+from fbcrawler.api.security import cookie_name
+from fbcrawler.core.config.redaction import RedactionFilter
+from tests.api.conftest import PORT, TOKEN, Env
+
+
+async def test_api_without_cookie_is_unauthorized(env: Env) -> None:
+    response = await env.anonymous.get("/api/setup")
+    assert response.status_code == 401
+    assert set(response.json()) == {"code", "message"}
+
+
+async def test_api_with_wrong_token_is_unauthorized(env: Env) -> None:
+    env.anonymous.cookies.set(cookie_name(PORT), "not-the-token")
+    assert (await env.anonymous.get("/api/setup")).status_code == 401
+
+
+async def test_cookie_of_another_port_is_not_accepted(env: Env) -> None:
+    env.anonymous.cookies.set(cookie_name(PORT + 1), TOKEN)
+    assert (await env.anonymous.get("/api/setup")).status_code == 401
+
+
+async def test_signed_in_api_works(env: Env) -> None:
+    assert (await env.client.get("/api/setup")).status_code == 200
+
+
+async def test_foreign_host_is_refused(env: Env) -> None:
+    response = await env.client.get("/api/setup", headers={"Host": "evil.com"})
+    assert response.status_code == 400
+    assert response.json()["code"] == "BAD_HOST"
+
+
+async def test_foreign_host_with_our_port_is_refused(env: Env) -> None:
+    response = await env.client.get("/api/setup", headers={"Host": f"evil.com:{PORT}"})
+    assert response.status_code == 400
+
+
+async def test_localhost_name_is_accepted(env: Env) -> None:
+    response = await env.client.get("/api/setup", headers={"Host": f"localhost:{PORT}"})
+    assert response.status_code == 200
+
+
+async def test_write_from_another_origin_is_forbidden(env: Env) -> None:
+    response = await env.client.post(
+        "/api/queue/stop", json={"all": True}, headers={"Origin": "http://evil.com"}
+    )
+    assert response.status_code == 403
+    assert response.json()["code"] == "BAD_ORIGIN"
+
+
+async def test_write_from_the_null_origin_is_forbidden(env: Env) -> None:
+    response = await env.client.post(
+        "/api/queue/stop", json={"all": True}, headers={"Origin": "null"}
+    )
+    assert response.status_code == 403
+
+
+async def test_write_from_the_app_origin_is_allowed(env: Env) -> None:
+    response = await env.client.post(
+        "/api/queue/stop", json={"all": True}, headers={"Origin": f"http://127.0.0.1:{PORT}"}
+    )
+    assert response.status_code == 200
+
+
+async def test_read_from_another_origin_is_not_blocked_by_origin_rule(env: Env) -> None:
+    response = await env.client.get("/api/setup", headers={"Origin": "http://evil.com"})
+    assert response.status_code == 200
+
+
+async def test_open_with_wrong_token_sets_no_cookie(env: Env) -> None:
+    response = await env.anonymous.get("/open", params={"token": "nope"})
+    assert response.status_code == 401
+    assert "set-cookie" not in response.headers
+    assert set(response.json()) == {"code", "message"}
+
+
+async def test_open_without_token_is_unauthorized(env: Env) -> None:
+    assert (await env.anonymous.get("/open")).status_code == 401
+
+
+async def test_open_sets_a_strict_http_only_cookie_and_redirects(env: Env) -> None:
+    response = await env.anonymous.get("/open", params={"token": TOKEN})
+    assert response.status_code == 303
+    assert response.headers["location"] == "/#/nhom"
+    cookie = response.headers["set-cookie"]
+    assert cookie.startswith(f"{cookie_name(PORT)}={TOKEN}")
+    assert str(PORT) in cookie.split("=")[0]
+    assert "HttpOnly" in cookie
+    assert "SameSite=strict" in cookie or "SameSite=Strict" in cookie
+    # The cookie it set opens the API.
+    assert (await env.anonymous.get("/api/setup")).status_code == 200
+
+
+async def test_token_never_reaches_a_log(env: Env, caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.DEBUG)
+    await env.anonymous.get("/open", params={"token": TOKEN})
+    await env.anonymous.get("/open", params={"token": "another-wrong-token"})
+    await env.client.get("/api/setup")
+    await env.anonymous.get("/api/setup")
+    # The test client logs its own requests; the app's records are what count.
+    ours = [r.getMessage() for r in caplog.records if not r.name.startswith("http")]
+    assert TOKEN not in " ".join(ours)
+    assert "another-wrong-token" not in " ".join(ours)
+
+
+def test_redaction_filter_masks_a_token_and_drops_the_traceback() -> None:
+    record = logging.LogRecord(
+        "x", logging.ERROR, __file__, 1, "GET /open?token=%s failed", (TOKEN,), None
+    )
+    try:
+        raise ValueError("quoted post content")
+    except ValueError:
+        import sys
+
+        record.exc_info = sys.exc_info()
+    assert RedactionFilter().filter(record)
+    text = record.getMessage()
+    assert TOKEN not in text
+    assert "quoted post content" not in text
+    assert "ValueError" in text
+    assert record.exc_info is None
+
+
+def test_redaction_filter_keeps_a_one_word_message() -> None:
+    record = logging.LogRecord("x", logging.INFO, __file__, 1, "Starting", (), None)
+    RedactionFilter().filter(record)
+    assert record.getMessage() == "Starting"

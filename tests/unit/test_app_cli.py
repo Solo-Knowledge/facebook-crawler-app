@@ -1,0 +1,235 @@
+"""The `fbcrawler-app` command and the web build, without a browser or a server."""
+
+from __future__ import annotations
+
+import asyncio
+import os
+import subprocess
+from pathlib import Path
+from typing import Any
+
+import portalocker
+import pytest
+
+from fbcrawler.api import cli, web_build
+from fbcrawler.api.web_build import WebBuildError, ensure_web_built
+from fbcrawler.core.adapters.database.engine import open_database
+from fbcrawler.core.adapters.database.runs import RunRepository
+from fbcrawler.core.adapters.database.targets import TargetRepository
+from fbcrawler.core.config.paths import Paths
+from fbcrawler.core.domain.groups import GroupInfo
+
+# -- the command ----------------------------------------------------------------------------
+
+
+@pytest.fixture(autouse=True)
+def no_web_build(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(cli, "ensure_web_built", lambda repo: tmp_path)
+
+
+def test_second_app_exits_with_one_and_says_it_runs(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    data = tmp_path / "data"
+    paths = Paths.create(data)
+    first = cli.AppLock(paths)
+    first.acquire()
+    try:
+        code = cli.main(["--data", str(data), "--no-browser"])
+    finally:
+        first.release()
+    captured = capsys.readouterr()
+    assert code == 1
+    assert "App đang chạy" in captured.out + captured.err
+
+
+def test_second_app_leaves_the_runs_of_the_first_alone(tmp_path: Path) -> None:
+    data = tmp_path / "data"
+    paths = Paths.create(data)
+    data.mkdir()
+    database = open_database(f"sqlite:///{data / 'fbcrawler.db'}")
+    session_id = __import__("uuid").uuid4()
+
+    async def prepare() -> Any:
+        targets = TargetRepository(database)
+        await targets.add(
+            [GroupInfo("123", "Nhóm", "https://www.facebook.com/groups/123/")], session_id
+        )
+        (target,) = await targets.list()
+        return await RunRepository(database).start(target.id, session_id, {}, session_name="s")
+
+    run_id = asyncio.run(prepare())
+    first = cli.AppLock(paths)
+    first.acquire()
+    try:
+        assert cli.main(["--data", str(data), "--no-browser"]) == 1
+    finally:
+        first.release()
+    view = asyncio.run(RunRepository(database).get(run_id))
+    assert view is not None
+    assert view.finished_at is None
+
+
+def test_data_folder_inside_the_repo_is_refused(capsys: pytest.CaptureFixture[str]) -> None:
+    inside = cli.repo_root() / "data-must-not-exist"
+    assert cli.main(["--data", str(inside), "--no-browser"]) == 1
+    assert not inside.exists()
+    assert "trong thư mục mã nguồn" in capsys.readouterr().err
+
+
+def test_damaged_settings_print_the_file_and_the_fix(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    data = tmp_path / "data"
+    data.mkdir()
+    (data / "settings.json").write_text("{not json", encoding="utf-8")
+    assert cli.main(["--data", str(data), "--no-browser"]) == 1
+    err = capsys.readouterr().err
+    assert str(data / "settings.json") in err
+    assert "Traceback" not in err
+
+
+def test_other_schema_version_prints_the_file_and_the_fix(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import sqlite3
+
+    data = tmp_path / "data"
+    data.mkdir()
+    old = sqlite3.connect(data / "fbcrawler.db")
+    old.execute("CREATE TABLE t (x)")
+    old.execute("PRAGMA user_version = 99")
+    old.commit()
+    old.close()
+    assert cli.main(["--data", str(data), "--no-browser"]) == 1
+    err = capsys.readouterr().err
+    assert str(data / "fbcrawler.db") in err
+    assert "file mới" in err
+    assert "Traceback" not in err
+
+
+def test_lock_is_released_after_a_failed_start(tmp_path: Path) -> None:
+    data = tmp_path / "data"
+    data.mkdir()
+    (data / "settings.json").write_text("{not json", encoding="utf-8")
+    cli.main(["--data", str(data), "--no-browser"])
+    lock = cli.AppLock(Paths.create(data))
+    lock.acquire()
+    lock.release()
+
+
+def test_default_data_folder_is_outside_the_repo() -> None:
+    assert not cli.default_data_dir().is_relative_to(cli.repo_root())
+
+
+# -- the web build --------------------------------------------------------------------------
+
+
+class Npm:
+    """Records the npm commands instead of running them."""
+
+    def __init__(self, repo: Path) -> None:
+        self.repo = repo
+        self.commands: list[list[str]] = []
+        self.web = repo / "web"
+
+    def run(self, command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        self.commands.append([Path(command[0]).name, *command[1:]])
+        assert kwargs["cwd"] == self.web
+        lock = self.web / ".build.lock"
+        with pytest.raises(portalocker.AlreadyLocked):  # the build holds the file lock
+            portalocker.Lock(
+                lock, flags=portalocker.LockFlags.EXCLUSIVE | portalocker.LockFlags.NON_BLOCKING
+            ).acquire()
+        if command[1:] == ["ci"]:
+            (self.web / "node_modules").mkdir(exist_ok=True)
+        else:
+            (self.web / "dist").mkdir(exist_ok=True)
+            (self.web / "dist" / "index.html").write_text("x", encoding="utf-8")
+        return subprocess.CompletedProcess(command, 0)
+
+
+@pytest.fixture
+def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Npm:
+    web = tmp_path / "repo" / "web"
+    (web / "src").mkdir(parents=True)
+    (web / "package.json").write_text("{}", encoding="utf-8")
+    (web / "package-lock.json").write_text("{}", encoding="utf-8")
+    (web / "index.html").write_text("x", encoding="utf-8")
+    (web / "src" / "main.tsx").write_text("x", encoding="utf-8")
+    npm = Npm(tmp_path / "repo")
+    monkeypatch.setattr(web_build.shutil, "which", lambda name: "/usr/bin/npm.cmd")
+    monkeypatch.setattr(web_build.subprocess, "run", npm.run)
+    return npm
+
+
+def age(path: Path, seconds: int) -> None:
+    """Move the modification time of a file or folder into the past."""
+    stamp = path.stat().st_mtime - seconds
+    os.utime(path, (stamp, stamp))
+
+
+def make_fresh(npm: Npm) -> None:
+    (npm.web / "node_modules").mkdir()
+    (npm.web / "dist").mkdir()
+    (npm.web / "dist" / "index.html").write_text("x", encoding="utf-8")
+    for source in (npm.web / "package.json", npm.web / "package-lock.json", npm.web / "index.html",
+                   npm.web / "src" / "main.tsx"):  # fmt: skip
+        age(source, 100)
+    age(npm.web / "src", 100)
+
+
+def test_fresh_install_installs_then_builds(repo: Npm) -> None:
+    dist = ensure_web_built(repo.repo)
+    assert dist == repo.web / "dist"
+    assert repo.commands == [["npm.cmd", "ci"], ["npm.cmd", "run", "build"]]
+
+
+def test_nothing_runs_when_everything_is_new(repo: Npm) -> None:
+    make_fresh(repo)
+    assert ensure_web_built(repo.repo) == repo.web / "dist"
+    assert repo.commands == []
+
+
+def test_newer_lock_file_installs_again_and_builds(repo: Npm) -> None:
+    make_fresh(repo)
+    age(repo.web / "node_modules", 200)
+    ensure_web_built(repo.repo)
+    assert repo.commands == [["npm.cmd", "ci"], ["npm.cmd", "run", "build"]]
+
+
+def test_missing_dist_builds_without_installing(repo: Npm) -> None:
+    make_fresh(repo)
+    (repo.web / "dist" / "index.html").unlink()
+    ensure_web_built(repo.repo)
+    assert repo.commands == [["npm.cmd", "run", "build"]]
+
+
+def test_source_newer_than_dist_builds(repo: Npm) -> None:
+    make_fresh(repo)
+    age(repo.web / "dist" / "index.html", 500)
+    ensure_web_built(repo.repo)
+    assert repo.commands == [["npm.cmd", "run", "build"]]
+
+
+def test_no_npm_is_told_clearly(repo: Npm, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(web_build.shutil, "which", lambda name: None)
+    with pytest.raises(WebBuildError, match="Node.js"):
+        ensure_web_built(repo.repo)
+
+
+def test_no_npm_is_fine_when_nothing_has_to_run(
+    repo: Npm, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    make_fresh(repo)
+    monkeypatch.setattr(web_build.shutil, "which", lambda name: None)
+    assert ensure_web_built(repo.repo) == repo.web / "dist"
+
+
+def test_failed_npm_is_reported(repo: Npm, monkeypatch: pytest.MonkeyPatch) -> None:
+    def failing(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(command, 3)
+
+    monkeypatch.setattr(web_build.subprocess, "run", failing)
+    with pytest.raises(WebBuildError, match="npm"):
+        ensure_web_built(repo.repo)

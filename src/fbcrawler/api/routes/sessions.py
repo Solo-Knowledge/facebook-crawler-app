@@ -1,0 +1,145 @@
+"""Sessions, their long operations and the first-run checklist."""
+
+from __future__ import annotations
+
+from uuid import UUID
+
+from fastapi import APIRouter, Response
+
+from fbcrawler.api.operations import OperationBusyError, Outcome, Work
+from fbcrawler.api.routes.deps import Svc, require_browser, require_session
+from fbcrawler.api.schemas import (
+    ApiError,
+    JoinedGroup,
+    LoginBody,
+    Operation,
+    OperationStatus,
+    SessionOut,
+    SetupOut,
+)
+from fbcrawler.api.services import Services
+from fbcrawler.core.adapters.browser.profile_lock import SessionBusyError
+
+router = APIRouter()
+
+NEW_LOGIN = "new-login"
+_CHECK_MESSAGES = {
+    "READY": "Session còn dùng được",
+    "LOGIN_REQUIRED": "Session cần đăng nhập lại",
+    "CHALLENGED": "Facebook yêu cầu xác minh tài khoản; hãy đăng nhập lại và xác minh",
+}
+
+
+def _busy() -> ApiError:
+    return ApiError(409, "SESSION_BUSY", "Session đang bận với một thao tác khác")
+
+
+def _start(
+    services: Services, kind: str, key: str, session_id: UUID | None, work: Work
+) -> Operation:
+    try:
+        return services.operations.start(kind, key, session_id, work)
+    except OperationBusyError:
+        raise _busy() from None
+
+
+@router.get("/setup", response_model=SetupOut)
+async def setup(services: Svc) -> SetupOut:
+    return SetupOut(
+        browser=services.settings.load().browser_path is not None,
+        session=bool(services.store.list()),
+        group=bool(await services.targets.list()),
+    )
+
+
+@router.get("/sessions", response_model=list[SessionOut])
+async def list_sessions(services: Svc) -> list[SessionOut]:
+    return [
+        SessionOut(
+            id=view.id,
+            name=view.name,
+            account_id=view.account_id,
+            status=view.status,
+            checked_at=view.checked_at,
+            group_count=view.group_count,
+            busy=services.operations.is_busy(str(view.id)),
+        )
+        for view in await services.sessions.list()
+    ]
+
+
+@router.post("/sessions/login", response_model=Operation)
+async def login(body: LoginBody, services: Svc) -> Operation:
+    require_browser(services)
+    if body.session_id is not None:
+        require_session(services, body.session_id)
+    key = NEW_LOGIN if body.session_id is None else str(body.session_id)
+
+    async def work() -> Outcome:
+        outcome = await services.sessions.login(body.session_id)
+        status = OperationStatus.DONE if outcome.status == "READY" else OperationStatus.FAILED
+        return Outcome(status, outcome.message)
+
+    return _start(services, "login", key, body.session_id, work)
+
+
+@router.post("/sessions/{session_id}/check", response_model=Operation)
+async def check(session_id: UUID, services: Svc) -> Operation:
+    require_browser(services)
+    require_session(services, session_id)
+
+    async def work() -> Outcome:
+        result = await services.sessions.check(session_id)
+        message = _CHECK_MESSAGES.get(result.status)
+        if message is None:
+            return Outcome(
+                OperationStatus.FAILED,
+                "Không kiểm tra được lúc này (không tải được Facebook); trạng thái giữ nguyên",
+            )
+        return Outcome(OperationStatus.DONE, message)
+
+    return _start(services, "check", str(session_id), session_id, work)
+
+
+@router.post("/sessions/{session_id}/joined-groups", response_model=Operation)
+async def joined_groups(session_id: UUID, services: Svc) -> Operation:
+    require_browser(services)
+    require_session(services, session_id)
+
+    async def work() -> Outcome:
+        found = await services.sessions.joined_groups(session_id)
+        joined = [
+            JoinedGroup(external_id=g.external_id, name=g.name, url=g.canonical_url)
+            for g in found.groups
+        ]
+        return Outcome(OperationStatus.DONE, found.message, joined, found.complete)
+
+    return _start(services, "joined-groups", str(session_id), session_id, work)
+
+
+@router.delete("/sessions/{session_id}", status_code=204)
+async def delete_session(session_id: UUID, services: Svc) -> Response:
+    require_session(services, session_id)
+    if services.operations.is_busy(str(session_id)):
+        raise _busy()
+    try:
+        await services.sessions.delete(session_id)
+    except SessionBusyError:
+        raise _busy() from None
+    return Response(status_code=204)
+
+
+@router.get("/operations/{operation_id}", response_model=Operation)
+async def get_operation(operation_id: UUID, services: Svc) -> Operation:
+    operation = services.operations.get(operation_id)
+    if operation is None:
+        raise ApiError(404, "OPERATION_NOT_FOUND", "Không có thao tác này")
+    return operation
+
+
+@router.post("/operations/{operation_id}/cancel", response_model=Operation)
+async def cancel_operation(operation_id: UUID, services: Svc) -> Operation:
+    operation = await services.operations.cancel(operation_id)
+    if operation is None:
+        raise ApiError(404, "OPERATION_NOT_FOUND", "Không có thao tác này")
+    return operation
