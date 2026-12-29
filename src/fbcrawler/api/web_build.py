@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import portalocker
@@ -39,11 +40,16 @@ def _needs_build(web: Path) -> bool:
 
 
 def _run(npm: str, args: list[str], web: Path) -> None:
-    result = subprocess.run([npm, *args], cwd=web, check=False, creationflags=no_window())
+    # Hide the console window only when the app itself has no console (a GUI start); from a
+    # console the operator should still see npm's output.
+    flags = no_window() if sys.stdout is None else 0
+    result = subprocess.run([npm, *args], cwd=web, check=False, creationflags=flags)
     if result.returncode != 0:
         raise WebBuildError(
             f"Lệnh `npm {' '.join(args)}` thất bại (mã {result.returncode}); "
-            "xem thông báo ở trên rồi chạy lại"
+            "nếu đang chạy từ cửa sổ dòng lệnh thì xem thông báo của npm ở đó, "
+            "nếu không thì chạy lại `npm --prefix web ci` rồi `npm --prefix web run build` "
+            "trong thư mục mã nguồn để xem lỗi"
         )
 
 

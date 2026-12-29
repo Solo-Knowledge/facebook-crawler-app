@@ -8,7 +8,7 @@ Dành cho chủ dự án. Bản này là `FacebookCrawler.exe` chạy trên Wind
 
 ## 1. Tải và giải nén
 
-1. Mở trang GitHub của dự án, tab **Actions**, chọn workflow **App**, mở một lần chạy gần nhất có dấu tích xanh.
+1. Mở trang GitHub của dự án, tab **Actions**, chọn workflow **App**, mở một lần chạy gần nhất có dấu tích xanh. Nếu chưa có lần chạy nào xanh (workflow chưa chạy trên Windows), đừng dùng bản tải về.
 2. Ở cuối trang, mục **Artifacts**, tải `FacebookCrawler-windows`. Tệp chỉ được giữ vài ngày; hết hạn thì nhờ người làm dự án chạy lại workflow (**Run workflow**).
 3. Giải nén **cả thư mục** vào một chỗ cố định trên ổ máy, ví dụ `C:\FacebookCrawler`. Đừng chạy thẳng từ bên trong tệp nén, và đừng đặt trong thư mục tải về hay thư mục đồng bộ (OneDrive). Đừng tách riêng `FacebookCrawler.exe`: nó cần các tệp đi kèm trong cùng thư mục (khoảng vài trăm MB).
 4. Dữ liệu của app không nằm trong thư mục này (xem mục 6).
@@ -27,7 +27,7 @@ App dẫn qua bốn bước; mỗi bước chỉ xong khi kiểm tra thật thà
 
 1. **Trình duyệt:** chọn Chrome hoặc Edge tìm thấy trên máy (hoặc nhập đường dẫn tới tệp chạy), bấm **Mở thử**. App phải mở được ở cả chế độ có cửa sổ và chế độ ẩn. Chưa chọn trình duyệt thì các nút đăng nhập và chạy bị khóa.
 2. **Session:** thêm session và tự đăng nhập Facebook trong cửa sổ trình duyệt hiện ra, hoặc nhập cookie từ file Netscape hay một thư mục (app kiểm tra từng file; file hỏng không ảnh hưởng file khác).
-3. **Nhóm:** thêm một nhóm Facebook và gán session.
+3. **Nhóm:** thêm ít nhất một nhóm Facebook và gán session. Bước này được tính là xong ngay khi đã có một nhóm.
 4. **Chạy thử** một lượt.
 
 ## 4. Sáu bước đối chiếu với Facebook thật
@@ -48,8 +48,8 @@ Làm lần lượt và điền kết quả vào bảng. Ghi rõ chỗ sai (bài 
 Sau các lượt ở bước 2, 4 và 5:
 
 - Mở **Lượt chạy** và ghi lại, cho từng lượt, số bài mới, bài có thay đổi, bài không đổi và kết quả (đầy đủ, một phần, lỗi, đã dừng).
-- Mở **Tổng quan**: số liệu "Hôm nay" phải bằng tổng các lượt chạy trong ngày (giờ Việt Nam). Phần "Cần xử lý" phải đúng với những gì bạn thấy (ví dụ session cần đăng nhập lại, lượt gần nhất của nhóm bị lỗi).
-- Mở **Báo cáo** với kỳ 7 ngày gần nhất: số bài mới, có thay đổi và không đổi phải khớp với tổng các lượt trong kỳ; lọc theo nhóm hoặc session thì chỉ còn số của nhóm hoặc session đó. Chạy lại ngay một nhóm (bước 4) thì số bài mới không được tăng, chỉ "không đổi" tăng.
+- Mở **Tổng quan**: mỗi bài chỉ được tính **một lần** trong ngày (giờ Việt Nam), theo loại tốt nhất của nó trong ngày: mới, rồi có thay đổi, rồi không đổi. Vì vậy số liệu "Hôm nay" có thể **nhỏ hơn** tổng các lượt chạy: bài đọc lại ở lượt sau cùng ngày không được cộng thêm. Phần "Cần xử lý" phải đúng với những gì bạn thấy (ví dụ session cần đăng nhập lại, lượt gần nhất của nhóm bị lỗi).
+- Mở **Báo cáo** với kỳ 7 ngày gần nhất: mỗi bài chỉ được tính một lần trong kỳ (với mỗi nhóm hoặc session khi lọc), theo loại tốt nhất: mới, rồi có thay đổi, rồi không đổi. Số này có thể nhỏ hơn tổng các lượt, không phải bằng tổng. Hãy đối chiếu theo số bài khác nhau bạn thấy ở các lượt; lọc theo nhóm hoặc session thì chỉ còn số của nhóm hoặc session đó. Chạy lại ngay một nhóm (bước 4) trong cùng ngày thì số bài mới, có thay đổi và không đổi **đều không đổi** (bài đã tính rồi), kể cả "không đổi" cũng không tăng; chỉ màn hình **Lượt chạy** ghi thêm lượt mới.
 - Ghi lại mọi chỗ lệch (số nào, kỳ nào), không ghi nội dung bài.
 
 ## 6. Nâng cấp lên bản mới
@@ -77,4 +77,4 @@ Không gửi: cookie, các thư mục `profiles` và `staging` (chứa phiên đ
 - Chưa tải ảnh và video; chưa lấy bài cũ.
 - **Một nhóm có thể bị tính hai lần.** Nhóm thêm bằng tên trong URL (`/groups/yeucaycanh`) và bằng ID số (`/groups/123456789`) được coi là hai nhóm, vì chưa có cách đọc ID số đáng tin. Hãy thêm mỗi nhóm bằng một kiểu duy nhất.
 - Dữ liệu thử nằm trong SQLite cục bộ và không tự chuyển sang database chính.
-- Bản `.exe` mới được build và tự kiểm tra trên CI; việc mở cửa sổ thật, SmartScreen và hộp thoại khi đóng chưa được thử bằng tay trên Windows.
+- Workflow `App` build và tự kiểm tra bản `.exe`, nhưng lần chạy đầu tiên trên `windows-latest` ở pull request chưa chạy khi viết tài liệu này; chỉ dựa vào bản tải về khi lần chạy đó xanh. Việc mở cửa sổ thật, SmartScreen và hộp thoại khi đóng chưa được thử bằng tay trên Windows.

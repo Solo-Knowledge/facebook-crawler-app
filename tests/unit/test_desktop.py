@@ -499,8 +499,28 @@ def test_npm_runs_without_a_console_window(
 
     monkeypatch.setattr(web_build, "no_window", lambda: 0x123)
     monkeypatch.setattr(web_build.subprocess, "run", fake_run)
+    monkeypatch.setattr(web_build.sys, "stdout", None)
     web_build._run("npm", ["run", "build"], tmp_path)
     assert seen[0]["creationflags"] == 0x123
+
+
+def test_npm_keeps_its_output_when_started_from_a_console(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import subprocess
+
+    from fbcrawler.api import web_build
+
+    seen: list[dict[str, Any]] = []
+
+    def fake_run(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        seen.append(kwargs)
+        return subprocess.CompletedProcess(command, 0)
+
+    monkeypatch.setattr(web_build, "no_window", lambda: 0x123)
+    monkeypatch.setattr(web_build.subprocess, "run", fake_run)
+    web_build._run("npm", ["run", "build"], tmp_path)  # pytest has a stdout object
+    assert seen[0]["creationflags"] == 0
 
 
 def test_browser_version_runs_without_a_console_window(

@@ -73,7 +73,7 @@ uv run --locked --all-groups python scripts/build_app.py
 .\dist\FacebookCrawler\FacebookCrawler.exe
 ```
 
-Script dựng giao diện web (cần Node.js), chạy PyInstaller rồi kiểm tra thư mục kết quả `dist\FacebookCrawler`. Bản build không kèm trình duyệt để crawl (chọn Chrome hoặc Edge của máy) và không cần Node.js hay Python khi chạy; khi chuyển máy phải chép **cả thư mục**. Tải sẵn: `FacebookCrawler-windows` ở tab **Actions** → **App**. Dữ liệu nằm ở `%LOCALAPPDATA%\FacebookCrawler`, tách khỏi thư mục chương trình.
+Script dựng giao diện web (cần Node.js), chạy PyInstaller rồi kiểm tra thư mục kết quả `dist\FacebookCrawler`. Bản build không kèm trình duyệt để crawl (chọn Chrome hoặc Edge của máy) và không cần Node.js hay Python khi chạy; khi chuyển máy phải chép **cả thư mục**. Tải sẵn: `FacebookCrawler-windows` ở tab **Actions** → **App**, chỉ khi lần chạy đó xanh (workflow `App` chưa chạy trên Windows khi viết dòng này). Dữ liệu nằm ở `%LOCALAPPDATA%\FacebookCrawler`, tách khỏi thư mục chương trình.
 
 ### Bản thử chạy ngầm
 
