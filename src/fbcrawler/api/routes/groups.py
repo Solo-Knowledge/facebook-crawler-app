@@ -76,7 +76,7 @@ async def list_groups(services: Svc) -> list[GroupOut]:
     running = snapshot.current.target_id if snapshot.current else None
     profiles = await services.profiles.list()
     profile_names = {p.id: p.name for p in profiles}
-    default_name = next(p.name for p in profiles if p.is_default)
+    default_name = next((p.name for p in profiles if p.is_default), "Mặc định")
     return [
         GroupOut(
             id=t.id,

@@ -23,6 +23,7 @@ class FakeCrawler:
     def __init__(self) -> None:
         self.started: list[UUID] = []
         self.limits: list[CrawlLimits] = []
+        self.headed: list[bool] = []
         self.release: dict[UUID, asyncio.Event] = {}
         self.fail: dict[UUID, BaseException] = {}
         self.ignore_cancel = False
@@ -43,6 +44,7 @@ class FakeCrawler:
     ) -> UUID:
         self.started.append(target_id)
         self.limits.append(limits)
+        self.headed.append(headed)
         self.running += 1
         self.max_running = max(self.max_running, self.running)
         run_id = self.run_ids.setdefault(target_id, uuid4())
@@ -223,6 +225,7 @@ async def test_headed_still_comes_from_the_settings_before_each_group(
     queue, _ = make(crawler, store)
     queue.add([a])
     await until(lambda: crawler.started == [a])
+    assert crawler.headed == [True]
     await queue.close()
 
 

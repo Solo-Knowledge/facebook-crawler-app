@@ -137,3 +137,12 @@ async def test_deleting_a_profile_in_use_needs_a_replacement(env: Env) -> None:
     [group] = (await env.client.get("/api/groups")).json()
     assert group["profile_name"] == "Khác"
     assert (await env.services.profiles.limits_of(group_id)).max_posts == 2
+
+
+async def test_deleting_with_itself_or_an_unknown_replacement_is_404(env: Env) -> None:
+    profile = await make_profile(env)
+    for replacement in (profile["id"], str(uuid4())):
+        response = await env.client.delete(
+            f"/api/profiles/{profile['id']}", params={"replacement": replacement}
+        )
+        assert_error(response, 404, "PROFILE_NOT_FOUND")

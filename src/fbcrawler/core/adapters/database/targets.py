@@ -161,7 +161,11 @@ def _profile_of(target: CrawlTarget) -> UUID | None:
 
 def _own_limits_of(target: CrawlTarget) -> CrawlLimits | None:
     value = target.config.get("own_limits")
-    return CrawlLimits(**value) if isinstance(value, dict) else None
+    if not isinstance(value, dict):
+        return None
+    fields = set(CrawlLimits.__dataclass_fields__)
+    known = {k: v for k, v in value.items() if k in fields and isinstance(v, int)}
+    return CrawlLimits(**known)
 
 
 def _set_limits(
