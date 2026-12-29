@@ -7,7 +7,6 @@ import asyncio
 import contextlib
 import logging
 import os
-import socket
 import sys
 import webbrowser
 from collections.abc import Sequence
@@ -15,10 +14,16 @@ from pathlib import Path
 from typing import IO
 
 import portalocker
-import uvicorn
+import uvicorn  # noqa: F401 - tests replace its classes through this module
 
-from fbcrawler.api.app import create_app
 from fbcrawler.api.security import new_token
+from fbcrawler.api.server import (
+    bind_loopback,
+    build_server,
+    failed_start_message,
+    open_address,
+    port_message,
+)
 from fbcrawler.api.services import Services, build_services
 from fbcrawler.api.web_build import WebBuildError, ensure_web_built
 from fbcrawler.core.adapters.database.engine import (
@@ -26,7 +31,7 @@ from fbcrawler.core.adapters.database.engine import (
     UnsupportedDatabaseError,
     UpgradeError,
 )
-from fbcrawler.core.config.logs import LOG_FILE, start_logging, stop_logging
+from fbcrawler.core.config.logs import start_logging, stop_logging
 from fbcrawler.core.config.paths import Paths
 from fbcrawler.core.config.settings import SettingsError
 
@@ -96,16 +101,52 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
+class StartError(Exception):
+    """The app cannot open its data; the message says why and what to do."""
+
+
+def data_folder(given: str | None) -> Path:
+    return (Path(given).expanduser() if given else default_data_dir()).resolve()
+
+
+def check_data_folder(data: Path, root: Path | None) -> None:
+    """Refuse a data folder inside the repository; raises StartError."""
+    if root is not None and data.is_relative_to(root):
+        raise StartError(
+            f"Thư mục dữ liệu {data} nằm trong thư mục mã nguồn, nơi dữ liệu có thể bị đưa lên "
+            "kho công khai. Hãy chọn thư mục khác bằng --data."
+        )
+
+
+def open_app(paths: Paths, root: Path | None) -> tuple[Services, Path]:
+    """Build the screen if needed and open the data. Only the holder of `app.lock` may call this.
+
+    Raises StartError.
+    """
+    try:
+        if root is None:
+            raise WebBuildError("Chưa dựng được giao diện: hãy chạy app từ mã nguồn của dự án")
+        web_dir = ensure_web_built(root)
+        services = build_services(paths)
+    except (
+        WebBuildError,
+        SettingsError,
+        SchemaMismatchError,
+        UnsupportedDatabaseError,
+        UpgradeError,
+    ) as error:
+        raise StartError(str(error)) from None
+    return services, web_dir
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(argv)
-    data = (Path(args.data).expanduser() if args.data else default_data_dir()).resolve()
+    data = data_folder(args.data)
     root = repo_root()
-    if root is not None and data.is_relative_to(root):
-        say(
-            f"Thư mục dữ liệu {data} nằm trong thư mục mã nguồn, nơi dữ liệu có thể bị đưa lên "
-            "kho công khai. Hãy chọn thư mục khác bằng --data.",
-            error=True,
-        )
+    try:
+        check_data_folder(data, root)
+    except StartError as error:
+        say(str(error), error=True)
         return 1
     paths = Paths.create(data)
     lock = AppLock(paths)
@@ -122,17 +163,8 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 def _run(paths: Paths, root: Path | None, port: int, open_browser: bool) -> int:
     try:
-        if root is None:
-            raise WebBuildError("Chưa dựng được giao diện: hãy chạy app từ mã nguồn của dự án")
-        web_dir = ensure_web_built(root)
-        services = build_services(paths)
-    except (
-        WebBuildError,
-        SettingsError,
-        SchemaMismatchError,
-        UnsupportedDatabaseError,
-        UpgradeError,
-    ) as error:
+        services, web_dir = open_app(paths, root)
+    except StartError as error:
         say(str(error), error=True)
         return 1
     handler = start_logging(paths.logs, services.settings.load().log_days)
@@ -147,25 +179,19 @@ def _run(paths: Paths, root: Path | None, port: int, open_browser: bool) -> int:
 async def _serve(
     services: Services, token: str, web_dir: Path, port: int, open_browser: bool
 ) -> int:
-    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     try:
-        sock.bind(("127.0.0.1", port))
+        sock = bind_loopback(port)
     except OSError:
-        sock.close()
-        say(f"Không mở được cổng {port}; hãy thử cổng khác bằng --port.", error=True)
+        say(port_message(port), error=True)
         await services.close()
         return 1
     actual = sock.getsockname()[1]
-    # Never log the access: the address of /open holds the token.
-    config = uvicorn.Config(
-        create_app(services, token, web_dir), log_config=None, access_log=False, lifespan="on"
-    )
-    server = uvicorn.Server(config)
+    server = build_server(services, token, web_dir)
     task = asyncio.ensure_future(server.serve(sockets=[sock]))
     while not server.started and not task.done():
         await asyncio.sleep(0.05)
     if server.started:
-        url = f"http://127.0.0.1:{actual}/open?token={token}"
+        url = open_address(actual, token)
         say(f"Mở địa chỉ này trong trình duyệt: {url}")
         if open_browser:
             webbrowser.open(url)
@@ -174,10 +200,7 @@ async def _serve(
     except Exception as failure:  # noqa: BLE001 - the kind is logged, never the text
         logging.getLogger(__name__).error("Server ended: %s", type(failure).__name__)
     if not server.started:
-        say(
-            f"App không khởi động được. Xem chi tiết trong {services.paths.logs / LOG_FILE}",
-            error=True,
-        )
+        say(failed_start_message(services.paths), error=True)
         await services.close()
         return 1
     return 0

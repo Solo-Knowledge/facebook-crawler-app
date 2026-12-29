@@ -9,6 +9,7 @@ dependencies = [
     "playwright>=1.49,<2",
     "portalocker>=3,<4",
     "psutil>=7.2.2",
+    "pywebview>=6,<7; sys_platform == 'win32'",
     "sqlalchemy>=2,<3",
     "tzdata>=2024.1; sys_platform == 'win32'",
     "uvicorn>=0.58.0",
@@ -17,6 +18,9 @@ dependencies = [
 [project.scripts]
 fbcrawler-probe = "fbcrawler.probe.cli:main"
 fbcrawler-app = "fbcrawler.api.cli:main"
+
+[project.gui-scripts]
+fbcrawler-desktop = "fbcrawler.desktop.app:main"
 
 [build-system]
 requires = ["hatchling"]
@@ -59,3 +63,7 @@ ignore = ["B008"]
 python_version = "3.12"
 strict = true
 files = ["src", "scripts"]
+
+[[tool.mypy.overrides]]
+module = ["webview", "webview.*"]
+ignore_missing_imports = true

@@ -15,6 +15,8 @@ from pathlib import Path
 
 from playwright.async_api import BrowserContext, Page, async_playwright
 
+from fbcrawler.core.adapters.console import no_window
+
 _VERSION = re.compile(r"\d+(?:\.\d+){2,3}")
 _VERSION_DIR = re.compile(r"\d+\.\d+\.\d+\.\d+")
 
@@ -73,7 +75,12 @@ def browser_version(path: Path) -> str | None:
         return None
     try:
         result = subprocess.run(
-            [str(path), "--version"], capture_output=True, text=True, timeout=5, check=False
+            [str(path), "--version"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+            creationflags=no_window(),
         )
     except (OSError, subprocess.SubprocessError):
         return None

@@ -246,6 +246,26 @@ async def test_server_gone_is_shown(app_page: LiveApp) -> None:
     await expect(page.get_by_text("Mất kết nối với app")).to_have_count(0)
     await asyncio.to_thread(live.stop_server)
     await expect(page.get_by_text("Mất kết nối với app")).to_be_visible(timeout=6000)
+    # The app may run in its own window, where there is no console to point to.
+    await expect(page.get_by_role("alert")).to_have_text("Mất kết nối với app. Hãy mở lại app.")
+
+
+async def test_links_to_other_sites_open_outside_the_app(app_page: LiveApp) -> None:
+    """In the app window a new window goes to the default browser, so such links need one."""
+    page = app_page.page
+    before = page.url
+    await page.evaluate(
+        """() => {
+            const link = document.createElement("a");
+            link.href = "https://example.invalid/groups/1/";
+            link.textContent = "Nhóm ngoài";
+            document.querySelector("main").append(link);
+        }"""
+    )
+    async with page.context.expect_page() as popup:
+        await page.get_by_role("link", name="Nhóm ngoài").click()
+    await (await popup.value).close()
+    assert page.url == before
 
 
 async def test_no_console_errors_on_any_screen(app_page: LiveApp) -> None:

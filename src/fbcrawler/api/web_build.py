@@ -8,6 +8,8 @@ from pathlib import Path
 
 import portalocker
 
+from fbcrawler.core.adapters.console import no_window
+
 LOCK_WAIT_SECONDS = 900
 _SOURCE_FILES = ("index.html", "package.json", "package-lock.json", "vite.config.ts")
 
@@ -37,7 +39,7 @@ def _needs_build(web: Path) -> bool:
 
 
 def _run(npm: str, args: list[str], web: Path) -> None:
-    result = subprocess.run([npm, *args], cwd=web, check=False)
+    result = subprocess.run([npm, *args], cwd=web, check=False, creationflags=no_window())
     if result.returncode != 0:
         raise WebBuildError(
             f"Lệnh `npm {' '.join(args)}` thất bại (mã {result.returncode}); "

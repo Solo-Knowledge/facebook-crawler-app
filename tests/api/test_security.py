@@ -20,6 +20,8 @@ async def test_api_without_cookie_is_unauthorized(env: Env) -> None:
     response = await env.anonymous.get("/api/setup")
     assert response.status_code == 401
     assert set(response.json()) == {"code", "message"}
+    # The app may run in its own window, so there is no console to point to.
+    assert response.json()["message"] == "Thiếu hoặc sai mã truy cập; hãy mở lại app"
 
 
 async def test_api_with_wrong_token_is_unauthorized(env: Env) -> None:

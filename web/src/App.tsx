@@ -29,6 +29,27 @@ function useReloadOnQueueChange(): void {
   }, [signature, client]);
 }
 
+/**
+ * A link to another site always opens a new window. In the app window that means the default
+ * browser, so Facebook never loads inside the app. Links that already ask for a new window are
+ * left alone.
+ */
+function useLinksToOtherSitesOutside(): void {
+  useEffect(() => {
+    function onClick(event: MouseEvent) {
+      if (event.defaultPrevented || event.button !== 0) return;
+      const target = event.target;
+      const link = target instanceof Element ? target.closest("a[href]") : null;
+      if (!(link instanceof HTMLAnchorElement) || link.target === "_blank") return;
+      if (link.origin === window.location.origin) return;
+      event.preventDefault();
+      window.open(link.href, "_blank", "noopener,noreferrer");
+    }
+    document.addEventListener("click", onClick);
+    return () => document.removeEventListener("click", onClick);
+  }, []);
+}
+
 function Screen({ route }: { route: string }) {
   const [name, id] = route.split("/");
   switch (name) {
@@ -72,13 +93,14 @@ export function App() {
   const route = raw !== "" ? raw : landing;
   const lost = useConnectionLost();
   useReloadOnQueueChange();
+  useLinksToOtherSitesOutside();
   return (
     <div className="shell">
       <Nav route={route ?? ""} />
       <main>
         {lost && (
           <div role="alert" className="banner">
-            Mất kết nối với app. Hãy kiểm tra cửa sổ lệnh đang chạy app, rồi mở lại địa chỉ trong đó.
+            Mất kết nối với app. Hãy mở lại app.
           </div>
         )}
         {route !== null ? <Screen route={route} /> : <p className="muted">Đang tải…</p>}
