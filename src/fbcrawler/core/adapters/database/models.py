@@ -128,7 +128,8 @@ class WorkerProfileModel(Base):
     )
     local_profile_key: Mapped[str] = mapped_column(String(128), nullable=False)
     session_status: Mapped[str] = mapped_column(String(64), nullable=False)
-    last_checked_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False)
+    # None while the session has never been checked on this device.
+    last_checked_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
 
 
 class GroupAccessGrantModel(Base):

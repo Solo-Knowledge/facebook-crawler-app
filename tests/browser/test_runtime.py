@@ -202,6 +202,25 @@ async def test_close_after_browser_is_gone(
     assert_lock_free(tmp_path, profile)
 
 
+async def test_hung_browser_close_does_not_block_reuse(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runtime = BrowserRuntime(Paths.create(tmp_path), close_timeout=0.3)
+    profile = make_profile()
+    ref = await runtime.open(profile)
+    context = runtime.get_context(ref)
+
+    async def hang() -> None:
+        await asyncio.sleep(3600)
+
+    monkeypatch.setattr(context, "close", hang)
+    await asyncio.wait_for(runtime.close(ref), timeout=10)
+    assert_lock_free(tmp_path, profile)
+    monkeypatch.undo()
+    again = await runtime.open(profile)
+    await runtime.close(again)
+
+
 def test_unknown_ref_is_a_clear_error(tmp_path: Path) -> None:
     ref = BrowserRef(id=uuid4())
     with pytest.raises(LookupError, match=str(ref.id)):

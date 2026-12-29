@@ -45,6 +45,10 @@ async def _uninterrupted[T](
         raise
 
 
+# A browser that does not close in this time is hung; its driver is then stopped.
+CLOSE_TIMEOUT_SECONDS = 15.0
+
+
 @dataclass
 class _Session:
     context: BrowserContext
@@ -54,8 +58,14 @@ class _Session:
 class BrowserRuntime:
     """Manages Playwright async browser contexts per profile."""
 
-    def __init__(self, paths: Paths, browser_path: Callable[[], str | None] | None = None) -> None:
+    def __init__(
+        self,
+        paths: Paths,
+        browser_path: Callable[[], str | None] | None = None,
+        close_timeout: float = CLOSE_TIMEOUT_SECONDS,
+    ) -> None:
         self._paths = paths
+        self._close_timeout = close_timeout
         # None keeps Playwright's own Chromium; otherwise it is read again on every open.
         self._browser_path = browser_path
         self._driver: Playwright | None = None
@@ -179,7 +189,8 @@ class BrowserRuntime:
             try:
                 # A crashed or user-closed browser has nothing left to close.
                 with contextlib.suppress(Exception):
-                    await session.context.close()
+                    await asyncio.wait_for(session.context.close(), self._close_timeout)
+                # Stopping the driver kills a hung browser, but only when it is the last one.
                 await self._stop_idle_driver()
             finally:
                 session.lock.release()
@@ -189,4 +200,4 @@ class BrowserRuntime:
             return
         driver, self._driver = self._driver, None
         with contextlib.suppress(Exception):
-            await driver.stop()
+            await asyncio.wait_for(driver.stop(), self._close_timeout)
