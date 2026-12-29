@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-from collections.abc import Awaitable, Callable, Coroutine
+from collections.abc import Awaitable, Callable, Coroutine, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -14,6 +14,7 @@ from playwright.async_api import BrowserContext, Playwright, async_playwright
 
 from fbcrawler.core.adapters.browser.facebook.comments import refresh_comments
 from fbcrawler.core.adapters.browser.facebook.feed import scan_feed
+from fbcrawler.core.adapters.browser.facebook.groups import scan_joined_groups
 from fbcrawler.core.adapters.browser.installed import (
     BrowserLaunchError,
     browser_version,
@@ -22,6 +23,7 @@ from fbcrawler.core.adapters.browser.installed import (
 from fbcrawler.core.adapters.browser.profile_lock import ProfileLock
 from fbcrawler.core.config.paths import Paths
 from fbcrawler.core.domain.crawl import CrawlConfig, ScanOutcome
+from fbcrawler.core.domain.groups import GroupInfo, ScanEvidence
 from fbcrawler.core.domain.observations import Observation, PostDraft
 from fbcrawler.core.domain.profiles import BrowserRef, Profile
 
@@ -101,6 +103,18 @@ class BrowserRuntime:
         """Scan a group feed in the open context of the reference."""
         return await scan_feed(
             self.get_context(ref), config, on_post, url, check_active, end_wait_ms
+        )
+
+    async def scan_joined_groups(
+        self,
+        ref: BrowserRef,
+        on_batch: Callable[[Sequence[GroupInfo]], Awaitable[None]],
+        max_scrolls: int = 100,
+        end_wait_ms: int = 5000,
+    ) -> ScanEvidence:
+        """Discover the joined groups in the open context of the reference."""
+        return await scan_joined_groups(
+            self.get_context(ref), max_scrolls, on_batch, end_wait_ms=end_wait_ms
         )
 
     async def refresh_comments(
