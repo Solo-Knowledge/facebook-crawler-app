@@ -27,8 +27,8 @@ FACEBOOK = (
     / "browser"
     / "facebook"
 )
-# Words in those files that are outcomes or confidence levels, not stop reasons.
-NOT_REASONS = {"COMPLETE", "PARTIAL", "FAILED", "UNVERIFIED", "HIGH", "UNKNOWN", "FALLBACK"}
+# Words in those files that are outcomes, confidence levels or unicodedata forms, not reasons.
+NOT_REASONS = {"COMPLETE", "PARTIAL", "FAILED", "UNVERIFIED", "HIGH", "UNKNOWN", "FALLBACK", "NFC"}
 
 
 def outcome(stop: str, *, verified: bool, failed: bool = False) -> ScanOutcome:

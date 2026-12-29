@@ -73,20 +73,20 @@ async def test_session_name_survives_without_the_session(database: SessionFactor
 
 async def test_list_is_newest_first_and_limited(database: SessionFactory) -> None:
     runs, target = await one_target(database)
-    ids = [await runs.start(target.id, uuid4(), {}) for _ in range(3)]  # type: ignore[attr-defined]
+    ids = [await runs.start(target.id, uuid4(), {}, session_name="Tài khoản") for _ in range(3)]  # type: ignore[attr-defined]
     assert [v.id for v in await runs.list()] == ids[::-1]
     assert [v.id for v in await runs.list(limit=2)] == ids[:0:-1]
 
 
 async def test_interrupt_unfinished(database: SessionFactory) -> None:
     runs, target = await one_target(database)
-    finished = await runs.start(target.id, uuid4(), {})  # type: ignore[attr-defined]
+    finished = await runs.start(target.id, uuid4(), {}, session_name="Tài khoản")  # type: ignore[attr-defined]
     step = await runs.start_step(finished, "DISCOVER")
     await runs.finish_step(step, RunResult.COMPLETE, "EXHAUSTED", {})
     await runs.finish(finished)
     before = await runs.get(finished)
 
-    cut = await runs.start(target.id, uuid4(), {})  # type: ignore[attr-defined]
+    cut = await runs.start(target.id, uuid4(), {}, session_name="Tài khoản")  # type: ignore[attr-defined]
     await runs.start_step(cut, "DISCOVER")
     assert await runs.interrupt_unfinished() == 1
 

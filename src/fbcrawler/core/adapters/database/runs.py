@@ -52,7 +52,7 @@ class RunRepository:
         session_id: UUID,
         limits: dict[str, object],
         *,
-        session_name: str = "",
+        session_name: str,
     ) -> UUID:
         """Open a run. The names of the group and session are kept, so history outlives them."""
         return await transact(
@@ -218,7 +218,7 @@ def _views(session: Session, run_id: UUID | None, limit: int) -> list[RunView]:
                 kind=attempt.work_kind,
                 result=_result_of(attempt.runtime_status),
                 reason=attempt.error_code or "",
-                counts={key: int(value) for key, value in attempt.metrics.items()},  # type: ignore[call-overload]
+                counts={key: int(cast("int", value)) for key, value in attempt.metrics.items()},
             )
             for attempt in attempts
         )
