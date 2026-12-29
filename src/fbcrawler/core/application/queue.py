@@ -57,11 +57,13 @@ class CrawlQueue:
         crawler: Crawler,
         settings: SettingsStore,
         profile_dir: Callable[[UUID], Awaitable[Path | None]],
+        limits_of: Callable[[UUID], Awaitable[CrawlLimits]],
         stop_seconds: float = 15,
     ) -> None:
         self._crawler = crawler
         self._settings = settings
         self._profile_dir = profile_dir
+        self._limits_of = limits_of
         self._stop_seconds = stop_seconds
         self._waiting: deque[UUID] = deque()
         self._current: CurrentRun | None = None
@@ -149,6 +151,7 @@ class CrawlQueue:
     async def _run_one(self, target_id: UUID) -> None:
         try:
             settings = self._settings.load()  # fresh for every group
+            limits = await self._limits_of(target_id)  # so are the group's limits
         except SettingsError as error:
             self._halted = str(error)  # a Vietnamese message without the file content
             return
@@ -163,7 +166,7 @@ class CrawlQueue:
                 self._current = replace(current, run_id=run_id, progress=progress)
 
         crawl = asyncio.ensure_future(
-            self._crawler.crawl(target_id, settings.limits, settings.headed_crawl, on_progress)
+            self._crawler.crawl(target_id, limits, settings.headed_crawl, on_progress)
         )
         self._crawl = crawl
         try:

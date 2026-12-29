@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -70,15 +70,21 @@ def store(tmp_path: Path) -> SettingsStore:
 
 
 def make(
-    crawler: FakeCrawler, store: SettingsStore, stop_seconds: float = 1
+    crawler: FakeCrawler,
+    store: SettingsStore,
+    stop_seconds: float = 1,
+    limits_of: Callable[[UUID], Awaitable[CrawlLimits]] | None = None,
 ) -> tuple[CrawlQueue, list[UUID]]:
     asked: list[UUID] = []
+
+    async def same_limits(target_id: UUID) -> CrawlLimits:
+        return CrawlLimits()
 
     async def profile_dir(target_id: UUID) -> Path | None:
         asked.append(target_id)
         return Path("/profile") / str(target_id)
 
-    return CrawlQueue(crawler, store, profile_dir, stop_seconds), asked
+    return CrawlQueue(crawler, store, profile_dir, limits_of or same_limits, stop_seconds), asked
 
 
 async def until(check: Callable[[], bool]) -> None:
@@ -187,18 +193,55 @@ async def test_unexpected_crawler_error_does_not_end_the_queue(
     await queue.close()
 
 
-async def test_settings_are_read_before_each_group(store: SettingsStore) -> None:
+async def test_each_group_gets_its_own_limits_read_when_its_turn_comes(
+    store: SettingsStore,
+) -> None:
+    crawler = FakeCrawler()
+    a, b, c = uuid4(), uuid4(), uuid4()
+    crawler.gate(a)
+    posts = {a: 5, b: 6, c: 7}
+
+    async def limits_of(target_id: UUID) -> CrawlLimits:
+        return CrawlLimits(max_posts=posts[target_id])
+
+    queue, _ = make(crawler, store, limits_of=limits_of)
+    queue.add([a, b, c])
+    await until(lambda: crawler.started == [a])
+    posts[b] = 8  # changed while b waits
+    crawler.gate(a).set()
+    await until(lambda: crawler.started == [a, b, c])
+    assert [x.max_posts for x in crawler.limits] == [5, 8, 7]
+    await queue.close()
+
+
+async def test_headed_still_comes_from_the_settings_before_each_group(
+    store: SettingsStore,
+) -> None:
+    crawler = FakeCrawler()
+    a = uuid4()
+    store.save(AppSettings("sqlite:///x.db", headed_crawl=True))
+    queue, _ = make(crawler, store)
+    queue.add([a])
+    await until(lambda: crawler.started == [a])
+    await queue.close()
+
+
+async def test_failing_limits_halt_the_queue(
+    store: SettingsStore, caplog: pytest.LogCaptureFixture
+) -> None:
     crawler = FakeCrawler()
     a, b = uuid4(), uuid4()
-    crawler.gate(a)
-    store.save(AppSettings("sqlite:///x.db", limits=CrawlLimits(max_posts=5)))
-    queue, _ = make(crawler, store)
+
+    async def broken(target_id: UUID) -> CrawlLimits:
+        raise RuntimeError("secret post text")
+
+    queue, _ = make(crawler, store, limits_of=broken)
     queue.add([a, b])
-    await until(lambda: crawler.started == [a])
-    store.save(AppSettings("sqlite:///x.db", limits=CrawlLimits(max_posts=7)))
-    crawler.gate(a).set()
-    await until(lambda: crawler.started == [a, b])
-    assert [x.max_posts for x in crawler.limits] == [5, 7]
+    await until(lambda: queue.snapshot().halted_reason is not None)
+    assert crawler.started == []
+    assert queue.snapshot().halted_reason == "Không đọc được cấu hình (RuntimeError)"
+    assert queue.snapshot().waiting == (b,)
+    assert "secret post text" not in caplog.text
     await queue.close()
 
 

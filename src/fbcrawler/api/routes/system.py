@@ -15,7 +15,6 @@ from fbcrawler.api.schemas import (
     BrowserOut,
     BrowsersOut,
     BrowserTestBody,
-    LimitsBody,
     Operation,
     OperationStatus,
     SystemOut,
@@ -23,7 +22,7 @@ from fbcrawler.api.schemas import (
 )
 from fbcrawler.api.services import Services
 from fbcrawler.core.adapters.browser.installed import find_browsers, supported_version, try_browser
-from fbcrawler.core.config.settings import AppSettings, CrawlLimits
+from fbcrawler.core.config.settings import AppSettings
 
 router = APIRouter()
 
@@ -35,7 +34,6 @@ def _system_out(services: Services, settings: AppSettings) -> SystemOut:
     return SystemOut(
         browser_path=settings.browser_path,
         headed_crawl=settings.headed_crawl,
-        limits=LimitsBody(**vars(settings.limits)),
         data_dir=str(services.paths.base),
         database_kind=url.get_backend_name(),
         database_path=url.database,
@@ -55,7 +53,6 @@ async def put_system(body: SystemUpdate, services: Svc) -> SystemOut:
         current,
         browser_path=browser,
         headed_crawl=body.headed_crawl,
-        limits=CrawlLimits(**body.limits.model_dump()),
     )
     if browser != current.browser_path:
         # Groups that only wait do not block: a queue halted by a bad browser needs this change.

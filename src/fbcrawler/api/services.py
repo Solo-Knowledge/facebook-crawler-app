@@ -12,6 +12,7 @@ from fbcrawler.core.adapters.browser.runtime import BrowserRuntime
 from fbcrawler.core.adapters.database.accounts import AccountRepository
 from fbcrawler.core.adapters.database.content import ContentRepository
 from fbcrawler.core.adapters.database.engine import SessionFactory, open_database
+from fbcrawler.core.adapters.database.profiles import ProfileRepository
 from fbcrawler.core.adapters.database.runs import RunRepository
 from fbcrawler.core.adapters.database.targets import TargetRepository
 from fbcrawler.core.adapters.session_store import SessionStore
@@ -30,6 +31,7 @@ class Services:
     store: SessionStore
     accounts: AccountRepository
     targets: TargetRepository
+    profiles: ProfileRepository
     runs: RunRepository
     content: ContentRepository
     runtime: BrowserRuntime
@@ -42,6 +44,7 @@ class Services:
 
         Only the process that holds `app.lock` may call this: it ends every unfinished run.
         """
+        await self.profiles.ensure_default(self.settings.load().limits)
         await self.runs.interrupt_unfinished()
         await self.sessions.start()
 
@@ -64,6 +67,7 @@ def build_services(paths: Paths, crawler: Crawler | None = None) -> Services:
     store = SessionStore(paths)
     accounts = AccountRepository(database, platform.node() or "local")
     targets = TargetRepository(database)
+    profiles = ProfileRepository(database)
     runs = RunRepository(database)
     content = ContentRepository(database)
     runtime = BrowserRuntime(paths, browser_path=lambda: settings.load().browser_path)
@@ -77,9 +81,12 @@ def build_services(paths: Paths, crawler: Crawler | None = None) -> Services:
         return None if stored is None else store.folder(stored.id) / stored.browser_dir
 
     queue = CrawlQueue(
-        crawler or GroupCrawler(runtime, sessions, targets, content, runs), settings, profile_dir
+        crawler or GroupCrawler(runtime, sessions, targets, content, runs),
+        settings,
+        profile_dir,
+        profiles.limits_of,
     )
     return Services(
-        paths, settings, database, store, accounts, targets, runs, content, runtime,
+        paths, settings, database, store, accounts, targets, profiles, runs, content, runtime,
         sessions, queue, OperationManager(),
     )  # fmt: skip

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
@@ -10,6 +11,7 @@ import pytest
 
 from fbcrawler.core.adapters.browser.profile_lock import ProfileLock
 from fbcrawler.core.application.sessions import JoinedGroups, SessionNotFoundError
+from fbcrawler.core.config.settings import CrawlLimits
 from fbcrawler.core.domain.groups import GroupInfo
 from fbcrawler.core.domain.profiles import SessionCheck
 from tests.api.conftest import Env
@@ -371,7 +373,6 @@ def system_body(env: Env, **changes: object) -> dict[str, object]:
     body: dict[str, object] = {
         "browser_path": current.browser_path,
         "headed_crawl": current.headed_crawl,
-        "limits": dict(vars(current.limits)),
     }
     body.update(changes)
     return body
@@ -395,33 +396,18 @@ async def test_changing_the_browser_makes_every_session_unchecked(env: Env) -> N
     assert await statuses(env) == ["UNCHECKED", "UNCHECKED"]
 
 
-async def test_changing_the_limits_keeps_the_statuses(env: Env) -> None:
-    session = env.make_session()
-    await env.services.accounts.sync(env.services.store.list())
-    await env.services.accounts.set_status(session, "READY", datetime.now(UTC))
-    limits = dict(vars(env.services.settings.load().limits), max_posts=7)
-    response = await env.client.put("/api/system", json=system_body(env, limits=limits))
+async def test_system_no_longer_carries_limits(env: Env) -> None:
+    assert "limits" not in (await env.client.get("/api/system")).json()
+
+
+async def test_saving_the_system_keeps_the_limits_in_the_file(env: Env) -> None:
+    limits = CrawlLimits(max_posts=7)
+    current = env.services.settings.load()
+    env.services.settings.save(replace(current, limits=limits))
+    response = await env.client.put("/api/system", json=system_body(env, headed_crawl=True))
     assert response.status_code == 200
-    assert response.json()["limits"]["max_posts"] == 7
-    assert env.services.settings.load().limits.max_posts == 7
-    assert await statuses(env) == ["READY"]
-
-
-@pytest.mark.parametrize(
-    "name", ["max_posts", "max_scrolls", "max_comments_per_post", "step_seconds"]
-)
-async def test_a_limit_of_zero_is_refused(env: Env, name: str) -> None:
-    limits = dict(vars(env.services.settings.load().limits), **{name: 0})
-    response = await env.client.put("/api/system", json=system_body(env, limits=limits))
-    body = assert_error(response, 422, "VALIDATION_ERROR")
-    assert name in body["message"]
-    assert env.services.settings.load().limits == type(env.services.settings.load().limits)()
-
-
-async def test_comment_posts_may_be_zero(env: Env) -> None:
-    limits = dict(vars(env.services.settings.load().limits), comment_posts=0)
-    response = await env.client.put("/api/system", json=system_body(env, limits=limits))
-    assert response.status_code == 200
+    saved = env.services.settings.load()
+    assert saved.limits == limits and saved.headed_crawl is True
 
 
 async def test_system_says_where_the_data_is(env: Env) -> None:

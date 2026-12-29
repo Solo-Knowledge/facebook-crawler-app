@@ -73,6 +73,30 @@ class LoginBody(BaseModel):
     session_id: UUID | None = None
 
 
+# -- limits and profiles ---------------------------------------------------------------------
+
+
+class LimitsBody(BaseModel):
+    max_posts: int = Field(ge=1)
+    max_scrolls: int = Field(ge=1)
+    max_comments_per_post: int = Field(ge=1)
+    comment_posts: int = Field(ge=0)
+    step_seconds: int = Field(ge=1)
+
+
+class ProfileBody(BaseModel):
+    name: str
+    limits: LimitsBody
+
+
+class ProfileOut(BaseModel):
+    id: UUID
+    name: str
+    limits: LimitsBody
+    is_default: bool
+    group_count: int
+
+
 # -- groups -------------------------------------------------------------------------------
 
 
@@ -83,6 +107,10 @@ class GroupOut(BaseModel):
     url: str
     session_id: UUID | None
     session_name: str | None
+    enabled: bool
+    profile_id: UUID | None
+    profile_name: str  # the profile the group follows, the default one when none was chosen
+    own_limits: LimitsBody | None
     mark: datetime | None
     post_count: int
     state: str | None  # RUNNING | WAITING | None
@@ -101,6 +129,12 @@ class AddedOut(BaseModel):
 class AssignBody(BaseModel):
     group_ids: list[UUID]
     session_id: UUID
+
+
+class ConfigBody(BaseModel):
+    group_ids: list[UUID]
+    profile_id: UUID | None = None
+    limits: LimitsBody | None = None
 
 
 class RemoveBody(BaseModel):
@@ -199,24 +233,14 @@ class StopBody(BaseModel):
 # -- system -------------------------------------------------------------------------------
 
 
-class LimitsBody(BaseModel):
-    max_posts: int = Field(ge=1)
-    max_scrolls: int = Field(ge=1)
-    max_comments_per_post: int = Field(ge=1)
-    comment_posts: int = Field(ge=0)
-    step_seconds: int = Field(ge=1)
-
-
 class SystemUpdate(BaseModel):
     browser_path: str | None
     headed_crawl: bool
-    limits: LimitsBody
 
 
 class SystemOut(BaseModel):
     browser_path: str | None
     headed_crawl: bool
-    limits: LimitsBody
     data_dir: str
     database_kind: str
     database_path: str | None

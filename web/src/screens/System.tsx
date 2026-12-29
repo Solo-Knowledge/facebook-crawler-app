@@ -6,7 +6,6 @@ import {
   useBrowsers,
   useOperation,
   useSystem,
-  type SystemInfo,
 } from "../api/queries";
 import { Connections } from "./pending/Connections";
 import { Disk } from "./pending/Disk";
@@ -14,22 +13,12 @@ import { SetupWizard } from "./pending/SetupWizard";
 import { WindowsTask } from "./pending/WindowsTask";
 import { WorkerLimits } from "./pending/WorkerLimits";
 
-type Limits = SystemInfo["limits"];
-
-const LIMIT_LABELS: [keyof Limits, string][] = [
-  ["max_posts", "Số bài tối đa mỗi lượt"],
-  ["max_scrolls", "Số lần cuộn tối đa"],
-  ["max_comments_per_post", "Số bình luận tối đa mỗi bài"],
-  ["comment_posts", "Số bài đọc bình luận"],
-  ["step_seconds", "Thời gian tối đa mỗi bước (giây)"],
-];
-
 export function System() {
   const system = useSystem();
   const browsers = useBrowsers();
   const [path, setPath] = useState("");
   const [headed, setHeaded] = useState(false);
-  const [limits, setLimits] = useState<Limits | null>(null);
+  const [loaded, setLoaded] = useState(false);
   const [operationId, setOperationId] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [wizard, setWizard] = useState(false);
@@ -37,12 +26,12 @@ export function System() {
   const operation = useOperation(operationId);
 
   useEffect(() => {
-    if (system.data && limits === null) {
+    if (system.data && !loaded) {
       setPath(system.data.browser_path ?? "");
       setHeaded(system.data.headed_crawl);
-      setLimits(system.data.limits);
+      setLoaded(true);
     }
-  }, [system.data, limits]);
+  }, [system.data, loaded]);
 
   const test = useAction(async () => {
     setProblem(null);
@@ -60,7 +49,6 @@ export function System() {
         await api.put("/system", {
           browser_path: path.trim() === "" ? null : path.trim(),
           headed_crawl: headed,
-          limits,
         });
         setSaved(true);
       } catch (error) {
@@ -150,24 +138,10 @@ export function System() {
           />
           Hiện cửa sổ khi crawl
         </label>
-        <h3>Giới hạn mỗi lượt (áp dụng cho mọi nhóm)</h3>
-        <div className="grid">
-          {limits &&
-            LIMIT_LABELS.map(([key, label]) => (
-              <div className="field" key={key}>
-                <label htmlFor={`limit-${key}`}>{label}</label>
-                <input
-                  id={`limit-${key}`}
-                  type="number"
-                  min={key === "comment_posts" ? 0 : 1}
-                  value={limits[key]}
-                  onChange={(event) =>
-                    setLimits({ ...limits, [key]: Number(event.target.value) })
-                  }
-                />
-              </div>
-            ))}
-        </div>
+        <p className="muted">
+          Giới hạn mỗi lượt crawl nay đặt riêng cho từng nhóm: vào màn hình Nhóm, mục “Bộ cấu
+          hình”.
+        </p>
       </div>
 
       {problem && (
@@ -184,7 +158,7 @@ export function System() {
         <button
           type="button"
           className="primary"
-          disabled={limits === null || save.isPending}
+          disabled={!loaded || save.isPending}
           onClick={() => save.mutate(undefined)}
         >
           Lưu thay đổi

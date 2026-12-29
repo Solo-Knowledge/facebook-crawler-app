@@ -7,12 +7,15 @@ from uuid import UUID
 from fastapi import APIRouter, Response
 
 from fbcrawler.api.routes.deps import Svc, require_session
+from fbcrawler.api.routes.profiles import to_limits
 from fbcrawler.api.schemas import (
     AddedOut,
     AddGroupsBody,
     ApiError,
     AssignBody,
+    ConfigBody,
     GroupOut,
+    LimitsBody,
     RemoveBody,
 )
 from fbcrawler.api.services import Services
@@ -71,6 +74,9 @@ async def list_groups(services: Svc) -> list[GroupOut]:
     snapshot = services.queue.snapshot()
     names = {s.id: s.name for s in await services.sessions.list()}
     running = snapshot.current.target_id if snapshot.current else None
+    profiles = await services.profiles.list()
+    profile_names = {p.id: p.name for p in profiles}
+    default_name = next(p.name for p in profiles if p.is_default)
     return [
         GroupOut(
             id=t.id,
@@ -79,6 +85,12 @@ async def list_groups(services: Svc) -> list[GroupOut]:
             url=t.url,
             session_id=t.session_id,
             session_name=names.get(t.session_id) if t.session_id else None,
+            enabled=t.enabled,
+            profile_id=t.profile_id,
+            profile_name=profile_names.get(t.profile_id, default_name)
+            if t.profile_id
+            else default_name,
+            own_limits=LimitsBody(**vars(t.own_limits)) if t.own_limits else None,
             mark=t.mark,
             post_count=t.post_count,
             state="RUNNING"
@@ -103,6 +115,24 @@ async def assign(body: AssignBody, services: Svc) -> Response:
     require_session(services, body.session_id)
     await _existing(services, body.group_ids)
     await services.targets.assign(body.group_ids, body.session_id)
+    return Response(status_code=204)
+
+
+@router.post("/groups/config", status_code=204)
+async def set_config(body: ConfigBody, services: Svc) -> Response:
+    if (body.profile_id is None) == (body.limits is None):
+        raise ApiError(
+            422,
+            "CONFIG_CHOICE",
+            "Hãy chọn một bộ cấu hình hoặc nhập giới hạn riêng, không chọn cả hai",
+        )
+    await _existing(services, body.group_ids)
+    if body.profile_id is not None:
+        if body.profile_id not in {p.id for p in await services.profiles.list()}:
+            raise ApiError(404, "PROFILE_NOT_FOUND", "Không có bộ cấu hình này")
+        await services.targets.set_profile(body.group_ids, body.profile_id)
+    elif body.limits is not None:
+        await services.targets.set_own_limits(body.group_ids, to_limits(body.limits))
     return Response(status_code=204)
 
 
