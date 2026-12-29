@@ -2,11 +2,11 @@
 
 App cho Windows để quản lý session Facebook và tự động thu thập bài đăng, bình luận, ảnh và video trong các nhóm mà tài khoản đã tham gia. App thay thế `facebook-crawler-cli`.
 
-**Trạng thái:** đã chuyển phần đọc trang Facebook từ CLI và có bản thử chạy ngầm cho Windows (`fbcrawler-probe`), đang chờ chạy thử trên server. Chưa có app hoàn chỉnh.
+**Trạng thái:** bản dùng thử đầu tiên: app chạy cục bộ với giao diện web, quản lý session, nhóm và lượt chạy, lưu vào SQLite trên máy (chưa có SQL Server, hàng đợi, lịch và worker). Nhiều phần trên giao diện còn chờ làm và được đánh dấu "Chưa làm". Chưa được đối chiếu với Facebook thật; xem [hướng dẫn dùng thử](docs/dung-thu.md). Bản thử chạy ngầm (`fbcrawler-probe`) vẫn còn, đang chờ chạy thử trên server.
 
 ## Cài đặt
 
-Cần có [Git](https://git-scm.com/) và [uv](https://docs.astral.sh/uv/getting-started/installation/). uv tự tải Python 3.12 nếu máy chưa có. Các lệnh dưới đây dùng được trên cả PowerShell (Windows) và bash (Linux, WSL).
+Cần có [Git](https://git-scm.com/), [uv](https://docs.astral.sh/uv/getting-started/installation/) và [Node.js](https://nodejs.org) 24 (để dựng giao diện web; xem `.nvmrc`). uv tự tải Python 3.12 nếu máy chưa có. Các lệnh dưới đây dùng được trên cả PowerShell (Windows) và bash (Linux, WSL).
 
 ```bash
 git clone https://github.com/Solo-Knowledge/facebook-crawler-app.git
@@ -21,7 +21,17 @@ Trên Linux, nếu Chromium báo thiếu thư viện hệ thống, chạy thêm 
 uv run --locked playwright install-deps chromium
 ```
 
-## Chạy từ mã nguồn
+## Chạy app
+
+```bash
+uv run --locked fbcrawler-app
+```
+
+App in một địa chỉ có mã truy cập và tự mở trình duyệt; lần đầu sẽ dựng giao diện bằng `npm`. Thêm `--no-browser`, `--data THƯ_MỤC` hoặc `--port CỔNG` khi cần. Cách dùng thử và 6 bước đối chiếu: [hướng dẫn dùng thử](docs/dung-thu.md).
+
+**Hạn chế đã biết:** một nhóm thêm bằng tên trong URL (`/groups/yeucaycanh`) và bằng ID số được coi là hai nhóm; hãy thêm mỗi nhóm bằng một kiểu duy nhất.
+
+## Chạy bản thử chạy ngầm từ mã nguồn
 
 Không cần build. Sửa mã trong `src/` xong, chạy lại lệnh là có hiệu lực ngay.
 
@@ -37,18 +47,19 @@ uv run --locked fbcrawler-probe summary     # tổng hợp các lượt đã ch�
 - Thêm `--help` sau mỗi lệnh để xem đủ tùy chọn.
 - `install-task` và `remove-task` tạo và xóa tác vụ định kỳ, chỉ dùng trên Windows. Khi thử chạy ngầm, hãy dùng bản đã build theo [hướng dẫn thử nghiệm](docs/thu-nghiem-chay-ngam.md).
 
-Dữ liệu mặc định nằm ở `%LOCALAPPDATA%\FacebookCrawlerProbe` (Windows) hoặc `~/.local/share/facebook-crawler-probe` (Linux), dùng chung với bản đã build trên cùng máy. Muốn tách riêng thì thêm `--data THƯ_MỤC` vào mọi lệnh `login`, `run` và `summary`.
+Dữ liệu của bản thử chạy ngầm mặc định nằm ở `%LOCALAPPDATA%\FacebookCrawlerProbe` (Windows) hoặc `~/.local/share/facebook-crawler-probe` (Linux), dùng chung với bản đã build trên cùng máy. Muốn tách riêng thì thêm `--data THƯ_MỤC` vào mọi lệnh `login`, `run` và `summary`.
 
 > **Thư mục dữ liệu chứa phiên đăng nhập Facebook.** Không gửi cho ai và không đặt trong thư mục repo. Nên dùng tài khoản phụ, vì Facebook có thể yêu cầu xác minh.
 
 ## Kiểm tra mã
 
 ```bash
-uv run --locked pytest                  # toàn bộ test, chạy song song, mất vài phút
+uv run --locked pytest                  # toàn bộ test, chạy song song, mất vài phút (cần Node.js)
 uv run --locked pytest tests/unit       # chỉ test nhanh, vài giây
 uv run --locked ruff check .
 uv run --locked ruff format --check .
 uv run --locked mypy
+npm --prefix web run build              # kiểm tra kiểu và dựng giao diện
 ```
 
 Test dùng trang Facebook giả, không cần đăng nhập.
@@ -70,5 +81,7 @@ Không muốn tự build thì tải `fbcrawler-probe-windows` ở tab **Actions*
 
 - [Thiết kế giai đoạn 1](docs/superpowers/specs/2026-12-28-facebook-crawler-app-design.md)
 - [Kế hoạch 1: lõi trình duyệt và bản thử chạy ngầm](docs/superpowers/plans/2026-12-28-loi-trinh-duyet-va-ban-thu-chay-ngam.md)
+- [Hướng dẫn dùng thử bản đầu](docs/dung-thu.md)
+- [Thiết kế bản dùng thử](docs/superpowers/specs/2026-12-29-ban-dung-thu-design.md)
 - [Hướng dẫn thử nghiệm chạy ngầm](docs/thu-nghiem-chay-ngam.md)
 - [CI và secret](docs/van-hanh.md)
