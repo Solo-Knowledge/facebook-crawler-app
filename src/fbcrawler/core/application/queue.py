@@ -88,8 +88,9 @@ class CrawlQueue:
                 continue
             self._waiting.append(target_id)
             added += 1
-        if added:
-            self._halted = None  # a new request is the person's go-ahead after a halt
+        if target_ids:
+            # Any request is the person's go-ahead after a halt, even for groups already waiting.
+            self._halted = None
         if self._waiting and (self._worker is None or self._worker.done()):
             self._worker = asyncio.get_running_loop().create_task(self._work())
         return added
@@ -125,6 +126,8 @@ class CrawlQueue:
         """Stop everything and end the background task."""
         self._closed = True
         await self.stop_all()
+        if self._crawl is not None and not self._crawl.done():
+            self._crawl.cancel()  # no crawl may go on writing after the queue is closed
         worker = self._worker
         if worker is not None and not worker.done():
             worker.cancel()
@@ -149,6 +152,10 @@ class CrawlQueue:
         except SettingsError as error:
             self._halted = str(error)  # a Vietnamese message without the file content
             return
+        except Exception as error:  # noqa: BLE001 - the queue must not die with its task
+            log.error("Settings failed: %s", type(error).__name__)
+            self._halted = f"Không đọc được cấu hình ({type(error).__name__})"
+            return
 
         def on_progress(run_id: UUID, progress: CrawlProgress) -> None:
             current = self._current
@@ -159,9 +166,15 @@ class CrawlQueue:
             self._crawler.crawl(target_id, settings.limits, settings.headed_crawl, on_progress)
         )
         self._crawl = crawl
-        await asyncio.wait({crawl})
+        try:
+            await asyncio.wait({crawl})
+        except asyncio.CancelledError:
+            crawl.cancel()  # the queue is closing: do not leave the crawl behind
+            raise
         if crawl.cancelled():
-            return  # stopped by the person (the crawler has recorded it)
+            # Stopped by the person. The crawler records the stop once its run exists; a
+            # cancel before that leaves no run at all.
+            return
         failure = crawl.exception()
         if isinstance(failure, BrowserLaunchError):
             self._halted = str(failure)
