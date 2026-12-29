@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
+from fbcrawler.core.domain.report_days import day_of
 from tests.api.conftest import Env
 from tests.api.test_reports import seed_run
 
@@ -20,7 +21,7 @@ async def test_empty_app_has_nothing_to_do_and_seven_days(env: Env) -> None:
 
 async def test_today_equals_the_report_for_today(env: Env) -> None:
     await seed_run(env)
-    today = datetime.now(UTC).date()
+    today = day_of(datetime.now(UTC))
     report = (await env.client.get(f"/api/reports?start={today}&end={today}")).json()
     body = (await env.client.get("/api/overview")).json()
     assert body["today"] == report["days"][0]["counts"]

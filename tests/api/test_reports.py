@@ -7,11 +7,12 @@ from uuid import uuid4
 
 from fbcrawler.core.adapters.database.models import Post
 from fbcrawler.core.domain.groups import GroupInfo
+from fbcrawler.core.domain.report_days import day_of
 from fbcrawler.core.domain.results import RunResult
 from tests.api.conftest import Env
 from tests.api.test_routes import assert_error
 
-START = datetime.now(UTC).date() - timedelta(days=1)
+START = day_of(datetime.now(UTC)) - timedelta(days=1)  # the Vietnam day, not the UTC one
 END = START + timedelta(days=2)
 
 

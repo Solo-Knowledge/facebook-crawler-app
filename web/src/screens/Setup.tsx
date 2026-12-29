@@ -209,7 +209,11 @@ function TrialStep() {
         </p>
       )}
       {ended && run === undefined && (
-        <p className="muted">Đang đọc kết quả của lượt chạy thử…</p>
+        <p className="muted">
+          {runs.isFetching
+            ? "Đang đọc kết quả của lượt chạy thử…"
+            : "Không thấy kết quả của lượt chạy thử: nhóm đã rời hàng chờ mà chưa có lượt chạy nào xong. Hãy bấm “Chạy thử” lại hoặc xem màn hình Lượt chạy."}
+        </p>
       )}
       {run && good && (
         <p role="status" className="notice notice-ok">
