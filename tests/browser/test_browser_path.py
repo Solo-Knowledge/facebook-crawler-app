@@ -120,7 +120,28 @@ async def test_closing_after_a_kill_frees_the_lock(tmp_path: Path, chromium_path
 
 
 async def test_try_browser_accepts_a_real_browser(chromium_path: str) -> None:
-    await try_browser(chromium_path)
+    note = await try_browser(chromium_path)
+    assert "ẩn" in note
+
+
+async def test_try_browser_names_the_mode_that_failed(
+    chromium_path: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("DISPLAY", ":99")  # headed is attempted
+    from playwright.async_api import BrowserType
+
+    real = BrowserType.launch_persistent_context
+    calls: list[int] = []  # the first call is headed (run headless here: no display)
+
+    async def launch(self: BrowserType, **kwargs: object) -> object:
+        if kwargs["headless"] and calls:
+            raise RuntimeError("no")
+        calls.append(1)
+        return await real(self, **{**kwargs, "headless": True})  # type: ignore[arg-type]
+
+    monkeypatch.setattr(BrowserType, "launch_persistent_context", launch)
+    with pytest.raises(BrowserLaunchError, match="chế độ ẩn"):
+        await try_browser(chromium_path)
 
 
 @pytest.mark.parametrize("path", ["/khong/co/chrome", sys.executable])

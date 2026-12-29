@@ -150,16 +150,28 @@ def find_browsers() -> list[InstalledBrowser]:
     return found
 
 
-async def try_browser(path: str) -> None:
-    """Open the browser, evaluate a sum on a blank page, then close it.
+async def try_browser(path: str) -> str:
+    """Open the browser in headed then headless mode and evaluate a sum in each.
 
-    Raises BrowserLaunchError if any step fails.
+    Returns a Vietnamese note on what was tested. Headed is skipped on Linux without a display.
+    Raises BrowserLaunchError, naming the failed mode, if any step fails.
     """
     supported = supported_version()
     version = await asyncio.to_thread(browser_version, Path(path))
     if not Path(path).is_file():
         raise BrowserLaunchError(path, version, supported, "Không tìm thấy trình duyệt")
-    headed = sys.platform != "linux" or bool(os.environ.get("DISPLAY"))
+    can_show = sys.platform != "linux" or bool(os.environ.get("DISPLAY"))
+    modes = [(True, "có cửa sổ"), (False, "ẩn")] if can_show else [(False, "ẩn")]
+    for headed, label in modes:
+        await _try_mode(path, version, supported, headed=headed, label=label)
+    if can_show:
+        return "Mở được trình duyệt này ở cả chế độ có cửa sổ và chế độ ẩn"
+    return "Mở được ở chế độ ẩn; máy không có màn hình nên chưa thử chế độ có cửa sổ"
+
+
+async def _try_mode(
+    path: str, version: str | None, supported: str, *, headed: bool, label: str
+) -> None:
     try:
         with tempfile.TemporaryDirectory(
             prefix="fbcrawler-try-", ignore_cleanup_errors=True
@@ -175,7 +187,10 @@ async def try_browser(path: str) -> None:
                         await _hide_window(context, page)
                     if await page.evaluate("1 + 1") != 2:
                         raise BrowserLaunchError(
-                            path, version, supported, "Trình duyệt trả kết quả sai"
+                            path,
+                            version,
+                            supported,
+                            f"Trình duyệt trả kết quả sai ở chế độ {label}",
                         )
                 finally:
                     with contextlib.suppress(Exception):
@@ -184,7 +199,7 @@ async def try_browser(path: str) -> None:
         raise
     except Exception as error:
         raise BrowserLaunchError(
-            path, version, supported, "Không khởi động được trình duyệt"
+            path, version, supported, f"Không khởi động được trình duyệt ở chế độ {label}"
         ) from error
 
 

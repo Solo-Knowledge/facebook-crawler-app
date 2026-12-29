@@ -435,8 +435,9 @@ async def test_system_says_where_the_data_is(env: Env) -> None:
 async def test_browser_test_is_an_operation(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
     from fbcrawler.api.routes import system
 
-    async def fake_try(path: str) -> None:
+    async def fake_try(path: str) -> str:
         assert path == "/x/chrome"
+        return "Mở được"
 
     monkeypatch.setattr(system, "try_browser", fake_try)
     started = await env.client.post("/api/browsers/test", json={"path": "/x/chrome"})
@@ -511,3 +512,11 @@ async def test_cancel_before_the_first_step_frees_the_session(env: Env) -> None:
     again = await env.client.post(f"/api/sessions/{session}/check")
     assert again.status_code == 200
     await env.client.post(f"/api/operations/{again.json()['id']}/cancel")
+
+
+async def test_adding_groups_counts_only_new_ones(env: Env) -> None:
+    session = env.make_session()
+    await add_group(env, session)
+    body = {"session_id": str(session), "urls": [GROUP], "joined": []}
+    again = await env.client.post("/api/groups", json=body)
+    assert again.json() == {"added": 0}

@@ -67,7 +67,7 @@ class _Collector:
             match = _GROUP_PATH.match(link["path"])
             if not match or match.group(1).lower() in _EXCLUDED_PATHS:
                 continue
-            group_id = match.group(1)
+            group_id = match.group(1).lower()  # stored ids are lowercase
             if self._names.get(group_id) is None:
                 self._names[group_id] = _first_line(link["text"])
         await self._deliver(final=False)

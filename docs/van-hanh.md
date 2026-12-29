@@ -2,7 +2,7 @@
 
 | Workflow | Khi nào chạy | Làm gì |
 | --- | --- | --- |
-| `CI` | PR vào `main` hoặc push vào `main`, khi có đụng `src/`, `tests/`, `scripts/`, `packaging/`, `web/`, `pyproject.toml`, `uv.lock`, `.python-version` hoặc chính workflow | Job `quality`: định dạng và kiểu. Job `unit`: `tests/unit`, `tests/database`, `tests/api` trên Linux và Windows. Job `browser`: `tests/browser` và `tests/ui` trên Linux và Windows (cần Node.js theo `.nvmrc`). Job `web`: dựng lại `openapi.json` và `schema.d.ts` rồi so với bản đã commit, sau đó build giao diện |
+| `CI` | PR vào `main` hoặc push vào `main`, khi có đụng `src/`, `tests/`, `scripts/`, `packaging/`, `web/`, `pyproject.toml`, `uv.lock`, `.python-version`, `.nvmrc` hoặc chính workflow | Job `quality`: định dạng và kiểu. Job `unit`: `tests/unit`, `tests/database`, `tests/api` trên Linux và Windows. Job `browser`: `tests/browser` và `tests/ui` trên Linux và Windows (cần Node.js theo `.nvmrc`). Job `web`: dựng lại `openapi.json` và `schema.d.ts` rồi so với bản đã commit, sau đó build giao diện |
 | `Probe` | Chạy tay; PR đụng `packaging/`, `scripts/build_probe.py`, `src/fbcrawler/`, `pyproject.toml`, `uv.lock` hoặc chính workflow | Build bản thử cho Windows, chạy `selftest` từ một thư mục khác, lưu artifact `fbcrawler-probe-windows` 14 ngày (hiện cài đặt của repo giới hạn còn 3 ngày) |
 | `Execute plan` | Chạy tay | Cho Claude thực thi một plan trên GitHub rồi mở PR, qua [plan-runner](https://github.com/Solo-Knowledge/plan-runner) |
 

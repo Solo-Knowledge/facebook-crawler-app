@@ -34,12 +34,12 @@ class TargetRepository:
     def __init__(self, factory: SessionFactory) -> None:
         self._factory = factory
 
-    async def add(self, groups: Sequence[GroupInfo], session_id: UUID) -> None:
-        """Add groups, or bring removed ones back, using `session_id`.
+    async def add(self, groups: Sequence[GroupInfo], session_id: UUID) -> int:
+        """Add groups, or bring removed ones back, using `session_id`; return how many changed.
 
         A group that is already a target keeps the session it has.
         """
-        await transact(self._factory, lambda s: _add(s, groups, session_id), write=True)
+        return await transact(self._factory, lambda s: _add(s, groups, session_id), write=True)
 
     async def list(self) -> list[Target]:
         return await transact(self._factory, lambda s: _select(s, None), write=False)
@@ -65,7 +65,8 @@ class TargetRepository:
         await transact(self._factory, lambda s: _rename(s, groups), write=True)
 
 
-def _add(session: Session, groups: Sequence[GroupInfo], session_id: UUID) -> None:
+def _add(session: Session, groups: Sequence[GroupInfo], session_id: UUID) -> int:
+    added = 0
     now = datetime.now(UTC)
     for info in groups:
         group = session.scalar(select(Group).where(Group.external_group_id == info.external_id))
@@ -89,10 +90,13 @@ def _add(session: Session, groups: Sequence[GroupInfo], session_id: UUID) -> Non
             session.add(
                 CrawlTarget(id=uuid4(), group_id=group.id, config={"session_id": str(session_id)})
             )
+            added += 1
         elif target.removed_at is not None:
             target.removed_at = None
             target.enabled = True
             target.config = {**target.config, "session_id": str(session_id)}
+            added += 1
+    return added
 
 
 def _select(session: Session, target_id: UUID | None) -> list[Target]:

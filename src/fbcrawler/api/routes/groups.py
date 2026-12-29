@@ -95,8 +95,7 @@ async def list_groups(services: Svc) -> list[GroupOut]:
 async def add_groups(body: AddGroupsBody, services: Svc) -> AddedOut:
     require_session(services, body.session_id)
     groups = _parse_all(body)
-    await services.targets.add(groups, body.session_id)
-    return AddedOut(added=len(groups))
+    return AddedOut(added=await services.targets.add(groups, body.session_id))
 
 
 @router.post("/groups/assign", status_code=204)

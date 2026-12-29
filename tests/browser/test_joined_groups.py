@@ -110,3 +110,10 @@ async def test_post_links_do_not_name_a_group(context: BrowserContext) -> None:
     result = await scan_joined_groups(context, 3, seen, URL, end_wait_ms=500)
     assert seen.found == []
     assert result.outcome == "UNVERIFIED"
+
+
+async def test_group_ids_are_lowercased(context: BrowserContext) -> None:
+    await serve(context, URL, '<a href="/groups/YeuCayCanh/">Nhóm giả</a>')
+    seen = Collector()
+    await scan_joined_groups(context, 3, seen, URL, end_wait_ms=500)
+    assert [group.external_id for group in seen.found] == ["yeucaycanh"]

@@ -1,6 +1,6 @@
 # AGENTS.md: facebook-crawler-app
 
-Windows app: Python core, API and background worker, with a React UI. Read the design in `docs/superpowers/specs/2026-12-28-facebook-crawler-app-design.md` before changing behaviour. Plans are in `docs/superpowers/plans/`. So far there are the domain models, the Facebook page parsers, the browser runtime, the background-run probe (`fbcrawler.probe`), a local SQLite database, the API (`fbcrawler.api`, run with `fbcrawler-app`) and a React UI in `web/`. Many UI screens are pending placeholders; there is no worker, queue, schedule or SQL Server yet. The trial build is described in `docs/superpowers/specs/2026-12-29-ban-dung-thu-design.md`.
+Windows app: Python core, API and background worker, with a React UI. Read the design in `docs/superpowers/specs/2026-12-28-facebook-crawler-app-design.md` before changing behaviour. Plans are in `docs/superpowers/plans/`. So far there are the domain models, the Facebook page parsers, the browser runtime, the background-run probe (`fbcrawler.probe`), a local SQLite database, the API (`fbcrawler.api`, run with `fbcrawler-app`) and a React UI in `web/`. Many UI screens are pending placeholders; there is no real worker, schedule or SQL Server yet (only an in-memory `CrawlQueue`). The trial build is described in `docs/superpowers/specs/2026-12-29-ban-dung-thu-design.md`.
 
 User-facing text (UI, README, docs) is in Vietnamese; code and comments are in English.
 
@@ -22,6 +22,8 @@ uv run --locked python scripts/export_openapi.py  # regenerate web/openapi.json 
 
 - `src/fbcrawler/core/domain`: pure Python, standard library only (enforced by `tests/unit/test_boundaries.py`).
 - `src/fbcrawler/core/adapters/browser`: Playwright. The app launches the browser at the configured path (`executable_path`), headed and headless, so both use the same build; only `probe` uses `channel="chromium"`.
+- `src/fbcrawler/core/application`: use cases and the in-memory `CrawlQueue`.
+- `src/fbcrawler/core/adapters/database`: local SQLite repositories.
 - `src/fbcrawler/api`: FastAPI app and the `fbcrawler-app` command; `web_build.py` builds `web/` on demand.
 - `web`: React UI. `openapi.json` and `src/api/schema.d.ts` are generated; CI fails if they are stale.
 - `web/src/pending`: placeholders for features not built yet. `features.ts` lists them; `samples.ts` holds labelled sample data.

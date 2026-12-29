@@ -34,7 +34,7 @@ Windows và WSL là hai máy riêng về dữ liệu: session đăng nhập ở 
 
 ## 3. Chọn trình duyệt
 
-Vào màn hình **Hệ thống**, mục **Trình duyệt**. Chọn một trình duyệt tìm thấy trên máy (Chrome, Edge...) hoặc nhập đường dẫn tới tệp chạy, rồi bấm **Mở thử**. App phải báo mở được ở cả chế độ có cửa sổ và chế độ ẩn thì mới đăng nhập và đọc nhóm được. Chưa chọn trình duyệt thì các nút đăng nhập và chạy bị khóa.
+Vào màn hình **Hệ thống**, mục **Trình duyệt**. Chọn một trình duyệt tìm thấy trên máy (Chrome, Edge...) hoặc nhập đường dẫn tới tệp chạy, rồi bấm **Mở thử**. App phải báo mở được ở cả chế độ có cửa sổ và chế độ ẩn (máy Linux không có màn hình chỉ thử chế độ ẩn và nói rõ điều đó) thì mới đăng nhập và đọc nhóm được. Chưa chọn trình duyệt thì các nút đăng nhập và chạy bị khóa.
 
 ## 4. Sáu bước đối chiếu với Facebook thật
 
@@ -45,7 +45,7 @@ Làm lần lượt và điền kết quả vào bảng. Ghi rõ chỗ sai (bài 
 | 1 | Đăng nhập, tắt app, mở lại | Session vẫn sẵn sàng, không phải đăng nhập lại | | |
 | 2 | Thêm một nhóm và chạy. So 20 bài đầu với Facebook | Đủ bài, đúng nội dung, tác giả và giờ đăng | | |
 | 3 | So bình luận của 3 bài, trong đó có một bài có trả lời | Đủ bình luận, đúng thứ bậc trả lời | | |
-| 4 | Chạy lại ngay | Không có bài trùng; kết quả là "Đầy đủ" | | |
+| 4 | Chạy lại ngay | Không có bài trùng; bước đọc bài là "Đầy đủ" | | |
 | 5 | Bấm **Dừng** giữa chừng | Bài đã đọc vẫn còn; chạy lại được | | |
 | 6 | Xem qua các phần chờ | Ghi lại chỗ muốn đổi trước khi chức năng được làm thật | | |
 
@@ -53,11 +53,11 @@ Làm lần lượt và điền kết quả vào bảng. Ghi rõ chỗ sai (bài 
 
 **Không gửi thư mục dữ liệu**: nó chứa phiên đăng nhập Facebook và nội dung thật đã thu thập. Chỉ gửi:
 
-1. Màn hình **Hệ thống** có nút xuất báo cáo lỗi nếu có; nếu chưa có thì chụp màn hình thông báo lỗi và kết quả của lượt chạy.
+1. Chưa có nút xuất báo cáo lỗi. Hãy chụp màn hình thông báo lỗi và kết quả của lượt chạy, che tên người và nội dung bài trước khi gửi.
 2. Các bước bạn đã làm trước khi lỗi, giờ xảy ra lỗi, hệ điều hành (Windows hay WSL) và trình duyệt đã chọn.
 3. Nếu cần xem nhật ký, mở `logs/app.log` trong thư mục dữ liệu và chỉ chép vài dòng quanh thời điểm lỗi. Nhật ký không ghi cookie hay nội dung bài, nhưng hãy đọc lại trước khi gửi.
 
-Không gửi: cookie, thư mục `sessions`, tệp cơ sở dữ liệu, ảnh chụp có nội dung bài hay tên người khác.
+Không gửi: cookie, các thư mục `profiles` và `staging` (chứa phiên đăng nhập Facebook), tệp cơ sở dữ liệu, tệp cài đặt, mọi tệp ngoài `logs/app.log`, ảnh chụp chưa che nội dung bài hay tên người khác.
 
 ## 6. Hạn chế đã biết
 

@@ -76,8 +76,7 @@ async def list_browsers() -> BrowsersOut:
 @router.post("/browsers/test", response_model=Operation)
 async def test_browser(body: BrowserTestBody, services: Svc) -> Operation:
     async def work() -> Outcome:
-        await try_browser(body.path)
-        return Outcome(OperationStatus.DONE, "Mở được trình duyệt này")
+        return Outcome(OperationStatus.DONE, await try_browser(body.path))
 
     try:
         return services.operations.start("browser-test", BROWSER_TEST, None, work)

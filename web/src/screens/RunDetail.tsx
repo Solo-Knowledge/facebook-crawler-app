@@ -190,7 +190,7 @@ export function RunDetail({ id }: { id: string }) {
       </p>
       <h1>{data.group_name}</h1>
       <p className="muted">
-        {data.session_name} · {formatTime(data.started_at)}, {formatDuration(data.started_at, data.finished_at)}
+        {data.session_name || "Không rõ session"} · {formatTime(data.started_at)}, {formatDuration(data.started_at, data.finished_at)}
       </p>
       <Summary run={data} />
       <section aria-label="Cần chú ý" className="panel">

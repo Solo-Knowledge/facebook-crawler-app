@@ -139,7 +139,7 @@ export function Runs() {
                   {run.group_name}
                 </a>
               </td>
-              <td>{run.session_name}</td>
+              <td>{run.session_name || "Không rõ session"}</td>
               <td>{formatTime(run.started_at)}</td>
               <td>{formatDuration(run.started_at, run.finished_at)}</td>
               <td>
