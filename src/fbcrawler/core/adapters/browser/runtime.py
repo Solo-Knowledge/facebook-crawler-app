@@ -105,6 +105,13 @@ class BrowserRuntime:
             raise LookupError(f"Không có trình duyệt đang mở cho hồ sơ {ref.id}")
         return session.context
 
+    def profile_dir(self, ref: BrowserRef) -> Path:
+        """Return the folder of the open browser, so that its processes can be found."""
+        session = self._sessions.get(ref.id)
+        if session is None:
+            raise LookupError(f"Không có trình duyệt đang mở cho hồ sơ {ref.id}")
+        return session.profile_dir
+
     async def scan_feed(
         self,
         ref: BrowserRef,

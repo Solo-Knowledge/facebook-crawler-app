@@ -7,6 +7,8 @@ from collections.abc import AsyncIterator
 import pytest
 from playwright.async_api import BrowserContext, async_playwright
 
+from tests.support.site import site  # noqa: F401  (a fixture, shared by the browser tests)
+
 
 @pytest.fixture
 async def context() -> AsyncIterator[BrowserContext]:
