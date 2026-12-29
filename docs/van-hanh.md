@@ -1,0 +1,29 @@
+# CI và secret
+
+| Workflow | Khi nào chạy | Làm gì |
+| --- | --- | --- |
+| `CI` | PR vào `main`, push vào `main` | Kiểm tra định dạng và kiểu; test trên Linux và Windows |
+| `Probe` | Chạy tay; PR đụng `packaging/`, `scripts/build_probe.py`, `src/fbcrawler/`, `pyproject.toml`, `uv.lock` hoặc chính workflow | Build bản thử cho Windows, chạy `selftest` từ một thư mục khác, lưu artifact `fbcrawler-probe-windows` 14 ngày (hiện cài đặt của repo giới hạn còn 3 ngày) |
+| `Execute plan` | Chạy tay | Cho Claude thực thi một plan trên GitHub rồi mở PR, qua [plan-runner](https://github.com/Solo-Knowledge/plan-runner) |
+
+`CI` và `Probe` không cần secret. Cách dùng artifact của `Probe`: [hướng dẫn thử nghiệm chạy ngầm](thu-nghiem-chay-ngam.md).
+
+Build bản thử trên máy (kết quả ở `dist/fbcrawler-probe`, trên Linux chỉ để kiểm tra):
+
+```bash
+uv run --locked --all-groups python scripts/build_probe.py
+```
+
+`Execute plan` cần hai secret:
+
+| Secret | Là gì |
+| --- | --- |
+| `CLAUDE_CODE_OAUTH_TOKEN` | Token gói đăng ký Claude, tạo bằng `claude setup-token`. Có thể thay bằng `ANTHROPIC_API_KEY` |
+| `PLAN_RUNNER_TOKEN` | GitHub PAT fine-grained, có quyền Contents, Pull requests và Workflows (read/write) trên repo này |
+
+```bash
+gh secret set CLAUDE_CODE_OAUTH_TOKEN -R Solo-Knowledge/facebook-crawler-app
+gh secret set PLAN_RUNNER_TOKEN -R Solo-Knowledge/facebook-crawler-app
+```
+
+Lệnh sẽ hỏi giá trị; đừng ghi giá trị vào dòng lệnh. Repo này public: không commit `.env`, cookie hay dữ liệu đã thu thập.

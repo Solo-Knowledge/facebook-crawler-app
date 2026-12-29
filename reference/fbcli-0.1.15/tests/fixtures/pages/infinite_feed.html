@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Infinite Scroll Feed Fixture</title>
+  <style>
+    body { min-height: 2000px; font-family: sans-serif; }
+    .post { padding: 20px; margin: 10px 0; border: 1px solid #ddd; }
+    #scroll-indicator { padding: 10px; text-align: center; color: #666; }
+  </style>
+</head>
+<body>
+  <h1>Infinite Group Feed</h1>
+  <div id="posts-container">
+    <div class="post" data-post-id="batch-0-1">Bài viết khởi đầu 1</div>
+    <div class="post" data-post-id="batch-0-2">Bài viết khởi đầu 2</div>
+  </div>
+  <div id="scroll-indicator">Cuộn để tải thêm</div>
+
+  <script>
+    var currentBatch = 0;
+    var maxBatches = 3;
+    var loading = false;
+
+    function loadMore() {
+      if (loading || currentBatch >= maxBatches) return;
+      loading = true;
+      currentBatch++;
+      var container = document.getElementById('posts-container');
+      for (var i = 1; i <= 2; i++) {
+        var el = document.createElement('div');
+        el.className = 'post';
+        el.setAttribute('data-post-id', 'batch-' + currentBatch + '-' + i);
+        el.textContent = 'Bài viết đợt ' + currentBatch + ' số ' + i;
+        container.appendChild(el);
+      }
+      if (currentBatch >= maxBatches) {
+        document.getElementById('scroll-indicator').textContent = 'Hết bài viết';
+      }
+      loading = false;
+    }
+
+    window.addEventListener('scroll', function() {
+      if ((window.innerHeight + window.scrollY) >= document.body.offsetHeight - 200) {
+        loadMore();
+      }
+    });
+  </script>
+</body>
+</html>

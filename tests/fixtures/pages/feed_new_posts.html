@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <title>Feed New Posts Fixture</title>
+  <style>
+    body { min-height: 2000px; }
+    .feed-container { max-width: 600px; margin: 0 auto; }
+    .post-card { border: 1px solid #ccc; margin: 20px 0; padding: 15px; }
+  </style>
+</head>
+<body>
+  <div class="feed-container">
+    <!-- Feed Mode Switcher -->
+    <div id="feed-filter" role="region" aria-label="Sắp xếp bài viết">
+      <button id="feed-mode-btn" role="button" aria-haspopup="menu" aria-expanded="false" onclick="toggleFeedMenu()">
+        <span id="current-feed-mode">Phù hợp nhất</span>
+      </button>
+      <div id="feed-menu" role="menu" style="display:none;">
+        <div role="menuitem" tabindex="0" onclick="setFeedMode('Bài viết mới')">Bài viết mới</div>
+        <div role="menuitem" tabindex="0" onclick="setFeedMode('Hoạt động gần đây')">Hoạt động gần đây</div>
+        <div role="menuitem" tabindex="0" onclick="setFeedMode('Phù hợp nhất')">Phù hợp nhất</div>
+      </div>
+    </div>
+
+    <!-- Feed Content -->
+    <div id="feed-posts" role="feed">
+      <!-- Post 1: 10 minutes ago -->
+      <div id="post-1" role="article" class="post-card" aria-label="Bài viết của User One">
+        <div data-ad-rendering-role="profile_name">
+          <a href="https://www.facebook.com/groups/testgroup/user/900000001">
+            <strong>User One</strong>
+          </a>
+        </div>
+        <a href="https://www.facebook.com/groups/testgroup/posts/1000000000001/">10 phút</a>
+        <div data-ad-rendering-role="story_message">
+          First post in new posts feed.
+        </div>
+      </div>
+
+      <!-- Post 2: 1 hour ago -->
+      <div id="post-2" role="article" class="post-card" aria-label="Bài viết của User Two">
+        <div data-ad-rendering-role="profile_name">
+          <a href="https://www.facebook.com/groups/testgroup/user/900000002">
+            <strong>User Two</strong>
+          </a>
+        </div>
+        <a href="https://www.facebook.com/groups/testgroup/posts/1000000000002/">1 giờ trước</a>
+        <div data-ad-rendering-role="story_message">
+          Second post in new posts feed.
+        </div>
+      </div>
+
+      <!-- Post 3: 2 hours ago -->
+      <div id="post-3" role="article" class="post-card" aria-label="Bài viết của User Three">
+        <div data-ad-rendering-role="profile_name">
+          <a href="https://www.facebook.com/groups/testgroup/user/900000003">
+            <strong>User Three</strong>
+          </a>
+        </div>
+        <a href="https://www.facebook.com/groups/testgroup/posts/1000000000003/">2 giờ trước</a>
+        <div data-ad-rendering-role="story_message">
+          Third post in new posts feed.
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    function toggleFeedMenu() {
+      var m = document.getElementById('feed-menu');
+      m.style.display = m.style.display === 'none' ? 'block' : 'none';
+      var btn = document.getElementById('feed-mode-btn');
+      btn.setAttribute('aria-expanded', m.style.display === 'block' ? 'true' : 'false');
+    }
+    function setFeedMode(mode) {
+      document.getElementById('current-feed-mode').textContent = mode;
+      // Facebook renders the posts again in the new order.
+      var posts = document.getElementById('feed-posts');
+      posts.innerHTML = posts.innerHTML;
+      document.getElementById('feed-menu').style.display = 'none';
+      document.getElementById('feed-mode-btn').setAttribute('aria-expanded', 'false');
+    }
+
+    var batchLoaded = false;
+    window.addEventListener('scroll', function() {
+      if (!batchLoaded && (window.innerHeight + window.scrollY >= document.body.offsetHeight - 200)) {
+        batchLoaded = true;
+        var p4 = document.createElement('div');
+        p4.id = 'post-4';
+        p4.setAttribute('role', 'article');
+        p4.className = 'post-card';
+        p4.setAttribute('aria-label', 'Bài viết của User Four');
+        p4.innerHTML = '<div data-ad-rendering-role="profile_name"><a href="https://www.facebook.com/groups/testgroup/user/900000004"><strong>User Four</strong></a></div>' +
+          '<a href="https://www.facebook.com/groups/testgroup/posts/1000000000004/">1 ngày</a>' +
+          '<div data-ad-rendering-role="story_message">Fourth post appended after scroll.</div>';
+        document.getElementById('feed-posts').appendChild(p4);
+      }
+    });
+  </script>
+</body>
+</html>

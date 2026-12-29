@@ -1,0 +1,56 @@
+name: Probe
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - packaging/**
+      - scripts/build_probe.py
+      - src/fbcrawler/**
+      - pyproject.toml
+      - uv.lock
+      - .github/workflows/probe.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: probe-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHONUTF8: "1"
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv sync --locked --all-groups
+      - run: uv run --locked --all-groups python scripts/build_probe.py
+      - name: Run the copy in a folder with spaces and Vietnamese letters
+        shell: pwsh
+        run: |
+          $target = "C:\Thử nghiệm crawl"
+          Copy-Item -Recurse dist\fbcrawler-probe $target
+          Remove-Item Env:PLAYWRIGHT_BROWSERS_PATH -ErrorAction SilentlyContinue
+          $probe = "$target\fbcrawler-probe.exe"
+          & $probe selftest
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $probe --help
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $probe summary --data "C:\Dữ liệu crawl"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Start-Sleep -Seconds 5
+          $left = Get-Process chrome -ErrorAction SilentlyContinue
+          if ($left) { $left | Format-Table Id, Path; Write-Error "chrome.exe còn chạy"; exit 1 }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fbcrawler-probe-windows
+          path: dist/fbcrawler-probe/
+          # Chromium lives in a folder whose name starts with a dot.
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 14

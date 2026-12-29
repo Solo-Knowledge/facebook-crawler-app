@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Nested Comments Fixture</title>
+  <style>
+    .comment { margin: 10px 0; padding: 10px; border-left: 2px solid #ccc; }
+    .reply { margin-left: 20px; }
+    .dropdown { margin-bottom: 15px; }
+  </style>
+</head>
+<body>
+  <h1>Post with Comments</h1>
+  <div class="dropdown">
+    <button id="comment-filter-btn" onclick="toggleFilter()">Phù hợp nhất</button>
+    <div id="filter-menu" style="display:none;">
+      <a href="#" id="opt-all-comments" onclick="setAllComments()">Tất cả bình luận</a>
+    </div>
+    <span id="active-comment-filter" data-filter="MOST_RELEVANT">MOST_RELEVANT</span>
+  </div>
+
+  <div id="comments-container">
+    <div class="comment" data-comment-id="c-1">
+      <span class="author">Người dùng A</span>: Bình luận gốc 1
+      <button class="expand-replies-btn" data-target="replies-c-1" onclick="expandReplies('replies-c-1', this)">Xem 2 phản hồi</button>
+      <div id="replies-c-1" class="replies-container" style="display:none;">
+        <div class="comment reply" data-comment-id="c-1-r-1">Phản hồi 1.1</div>
+        <div class="comment reply" data-comment-id="c-1-r-2">Phản hồi 1.2</div>
+      </div>
+    </div>
+    <div class="comment" data-comment-id="c-2">
+      <span class="author">Người dùng B</span>: Bình luận gốc 2
+    </div>
+  </div>
+
+  <script>
+    function toggleFilter() {
+      var m = document.getElementById('filter-menu');
+      m.style.display = m.style.display === 'none' ? 'block' : 'none';
+    }
+    function setAllComments() {
+      document.getElementById('active-comment-filter').textContent = 'ALL_COMMENTS';
+      document.getElementById('active-comment-filter').setAttribute('data-filter', 'ALL_COMMENTS');
+      document.getElementById('comment-filter-btn').textContent = 'Tất cả bình luận';
+      document.getElementById('filter-menu').style.display = 'none';
+      var container = document.getElementById('comments-container');
+      var extra = document.createElement('div');
+      extra.className = 'comment';
+      extra.setAttribute('data-comment-id', 'c-3');
+      extra.innerHTML = '<span class="author">Người dùng C</span>: Bình luận được mở rộng sau khi chọn tất cả';
+      container.appendChild(extra);
+    }
+    function expandReplies(id, btn) {
+      var replies = document.getElementById(id);
+      if (replies) {
+        replies.style.display = 'block';
+        btn.style.display = 'none';
+      }
+    }
+  </script>
+</body>
+</html>

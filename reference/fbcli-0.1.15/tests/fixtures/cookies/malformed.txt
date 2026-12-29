@@ -1,0 +1,1 @@
+.facebook.com TRUE / TRUE 2000000000 xs synthetic-invalid-value

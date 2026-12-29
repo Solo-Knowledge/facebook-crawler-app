@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Dead Controls Fixture</title>
+</head>
+<body>
+  <h1>Feed with Dead Controls</h1>
+  <div id="posts-list">
+    <div class="post" data-post-id="static-1">Bài viết cố định 1</div>
+    <div class="post" data-post-id="static-2">Bài viết cố định 2</div>
+  </div>
+  <div class="controls">
+    <button id="dead-load-more-btn" disabled>Xem thêm (Đã vô hiệu hóa)</button>
+    <button id="noop-load-more-btn" onclick="noopClick()">Xem thêm (Không phản hồi)</button>
+  </div>
+
+  <script>
+    var clickCount = 0;
+    function noopClick() {
+      clickCount++;
+      // Intentionally does not append any new posts or modify DOM
+    }
+  </script>
+</body>
+</html>

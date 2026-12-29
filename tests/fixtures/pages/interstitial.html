@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Interstitial Modal Fixture</title>
+  <style>
+    .modal-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); display: flex; align-items: center; justify-content: center; }
+    .modal-box { background: white; padding: 20px; border-radius: 8px; }
+  </style>
+</head>
+<body>
+  <h1>Page with Popup</h1>
+  <div id="content-area">
+    <div class="post" data-post-id="post-under-modal">Nội dung bài viết bên dưới modal</div>
+  </div>
+
+  <div id="interstitial-modal" class="modal-overlay">
+    <div class="modal-box" role="dialog" aria-label="Đăng ký nhận thông báo">
+      <h2>Đăng ký nhận thông báo</h2>
+      <p>Nhận thông báo bài viết mới nhất từ nhóm này.</p>
+      <button id="close-interstitial-btn" onclick="closeModal()">Đóng</button>
+    </div>
+  </div>
+
+  <script>
+    function closeModal() {
+      var modal = document.getElementById('interstitial-modal');
+      if (modal) modal.style.display = 'none';
+    }
+  </script>
+</body>
+</html>

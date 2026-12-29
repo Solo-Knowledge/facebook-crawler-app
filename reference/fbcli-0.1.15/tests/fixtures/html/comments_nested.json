@@ -1,0 +1,29 @@
+[
+  {
+    "comment_id": "c-001",
+    "post_id": "123456789",
+    "parent_comment_id": null,
+    "author_id": "10003",
+    "content": "Bình luận cấp 1",
+    "attachments": []
+  },
+  {
+    "comment_id": "c-002",
+    "post_id": "123456789",
+    "parent_comment_id": "c-001",
+    "author_id": "10004",
+    "content": "Phản hồi cấp 2",
+    "attachments": [
+      {
+        "source_attachment_id": "att-stk",
+        "kind": "IMAGE",
+        "source_url": "https://cdn.example.invalid/sticker.png"
+      }
+    ],
+    "attachment": {
+      "source_attachment_id": "att-stk",
+      "kind": "IMAGE",
+      "source_url": "https://cdn.example.invalid/sticker.png"
+    }
+  }
+]

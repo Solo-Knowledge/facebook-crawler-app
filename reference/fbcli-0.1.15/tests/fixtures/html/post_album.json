@@ -1,0 +1,23 @@
+{
+  "post_id": "987654321",
+  "author_id": "10002",
+  "author_name": "Trần Thị B",
+  "content": "Album ảnh nông nghiệp và video hướng dẫn",
+  "attachments": [
+    {
+      "source_attachment_id": "att-1",
+      "kind": "IMAGE",
+      "source_url": "https://cdn.example.invalid/img1.jpg?token=abc"
+    },
+    {
+      "source_attachment_id": "att-2",
+      "kind": "IMAGE",
+      "source_url": "https://cdn.example.invalid/img2.jpg?token=def"
+    },
+    {
+      "source_attachment_id": "att-3",
+      "kind": "VIDEO",
+      "source_url": "https://cdn.example.invalid/vid1.mp4"
+    }
+  ]
+}

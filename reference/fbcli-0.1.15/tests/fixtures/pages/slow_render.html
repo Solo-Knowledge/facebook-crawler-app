@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Slow DOM Render Fixture</title>
+</head>
+<body>
+  <h1>Feed with Delayed Rendering</h1>
+  <div id="loading-spinner">Đang tải dữ liệu bài viết...</div>
+  <div id="delayed-container" style="display:none;">
+    <div class="post" data-post-id="delayed-100">Bài viết tải chậm sau 5 giây</div>
+  </div>
+
+  <script>
+    setTimeout(function() {
+      var spinner = document.getElementById('loading-spinner');
+      var container = document.getElementById('delayed-container');
+      if (spinner) spinner.style.display = 'none';
+      if (container) container.style.display = 'block';
+    }, 5000);
+  </script>
+</body>
+</html>

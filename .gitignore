@@ -15,3 +15,9 @@ __pycache__/
 # Logs and OS files
 *.log
 .DS_Store
+
+# Local agent work
+.superpowers/
+/.worktrees/
+/.claude/worktrees/
+/.claude/settings.local.json

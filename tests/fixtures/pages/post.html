@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <title>Post Fixture</title>
+</head>
+<body>
+  <!-- Standard Post with Content, Author, Timestamp, and Attachments -->
+  <div id="post-main" role="article" aria-label="Bài viết của Nguyen Van A trong Python Developers Vietnam">
+    <div data-ad-rendering-role="profile_name">
+      <a href="https://www.facebook.com/groups/pythonvietnam/user/900000001?__cft__[0]=token1&__tn__=-UC%2CP-R">
+        <strong>Nguyen Van A</strong>
+      </a>
+    </div>
+
+    <!-- Timestamp Link with Relative Text and ISO aria-label -->
+    <a href="https://www.facebook.com/groups/pythonvietnam/posts/1000000000001/?__cft__[0]=token2" aria-label="2026-10-24T10:00:00.000Z">
+      2 giờ trước
+    </a>
+
+    <!-- Collapsed Body with See More -->
+    <div data-ad-rendering-role="story_message">
+      <span id="post-text">Hello Vietnam Python community! Check out this...</span>
+      <button role="button" aria-label="Xem thêm" onclick="document.getElementById('post-text').textContent='Hello Vietnam Python community! Check out this complete update with detailed code examples.'; this.remove();">
+        Xem thêm
+      </button>
+    </div>
+
+    <!-- Post Photo Attachment -->
+    <div class="media-container">
+      <a href="https://www.facebook.com/photo/?fbid=50000001&set=gm.1000000000001">
+        <img src="https://scontent.fhan.fbcdn.net/v/t39.30808-6/456789_50000001_n.jpg?oe=671b5600&oh=00_AYB123&_nc_sid=token" alt="Architecture Diagram" />
+      </a>
+    </div>
+
+    <!-- Emoji and UI icons that must NOT be extracted -->
+    <div class="reactions">
+      <img src="https://static.xx.fbcdn.net/rsrc.php/v3/y4/r/like.png" alt="Thích" class="emoji" />
+      <img src="https://static.xx.fbcdn.net/rsrc.php/v3/y4/r/heart.png" alt="Love" class="emoji" />
+      <img src="https://scontent.fhan.fbcdn.net/v/t39.30808-1/user_avatar.jpg" alt="Nguyen Van A" width="32" height="32" class="avatar" />
+    </div>
+
+    <!-- Nested Comment inside post container (must be isolated from post fields and post attachments) -->
+    <div id="comment-nested" role="article" aria-label="Bình luận của Tran Van B">
+      <div data-ad-rendering-role="profile_name">
+        <a href="https://www.facebook.com/groups/pythonvietnam/user/900000002">Tran Van B</a>
+      </div>
+      <div dir="auto">Nested comment inside post</div>
+      <a href="https://www.facebook.com/groups/pythonvietnam/posts/1000000000001/?comment_id=200000001">1 giờ trước</a>
+      <!-- Comment attachment -->
+      <img src="https://scontent.fhan.fbcdn.net/v/t39.30808-6/comment_photo_60000001.jpg?oe=671b5600&oh=00_AYC456" alt="Comment Attachment" />
+    </div>
+  </div>
+
+  <!-- Comment Article masquerading at top-level (parse_post must return None) -->
+  <div id="comment-article" role="article" aria-label="Comment by Tran Van B">
+    <div dir="auto">This is a top-level comment article</div>
+  </div>
+
+  <!-- Story without post permalink (only author and photo links) -->
+  <div id="story-no-permalink" role="article">
+    <div data-ad-rendering-role="profile_name">
+      <a href="https://www.facebook.com/groups/pythonvietnam/user/900000003">Author Only</a>
+    </div>
+    <div data-ad-rendering-role="story_message">Post with no permalink</div>
+    <a href="https://www.facebook.com/photo/?fbid=99999999">Photo Link Only</a>
+  </div>
+
+  <!-- Post deriving permalink from its own comment link -->
+  <div id="post-derived-permalink" role="article">
+    <div data-ad-rendering-role="profile_name">
+      <a href="https://www.facebook.com/groups/pythonvietnam/user/900000004">Author Four</a>
+    </div>
+    <div data-ad-rendering-role="story_message">Post with permalink in comment link</div>
+    <a href="https://www.facebook.com/groups/pythonvietnam/posts/1000000000002/?comment_id=999888">Bình luận</a>
+  </div>
+
+  <!-- Media-only Post (no text content, only image) -->
+  <div id="post-media-only" role="article">
+    <div data-ad-rendering-role="profile_name">
+      <a href="https://www.facebook.com/groups/pythonvietnam/user/900000005">Photographer</a>
+    </div>
+    <a href="https://www.facebook.com/groups/pythonvietnam/posts/1000000000003/">Hôm qua</a>
+    <div class="media-container">
+      <a href="https://www.facebook.com/photo/?fbid=50000003">
+        <img src="https://scontent.fhan.fbcdn.net/v/t39.30808-6/sunset.jpg?oe=671b5600" alt="Sunset Photo" />
+      </a>
+    </div>
+  </div>
+
+  <!-- Post with anonymous / unknown author -->
+  <div id="post-anonymous" role="article">
+    <a href="https://www.facebook.com/groups/pythonvietnam/posts/1000000000004/">3 ngày trước</a>
+    <div data-ad-rendering-role="story_message">Anonymous post content</div>
+  </div>
+</body>
+</html>
