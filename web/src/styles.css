@@ -212,6 +212,13 @@ label.inline {
   gap: 8px;
   margin: 12px 0;
 }
+.toolbar:has(.pfield) {
+  align-items: flex-start;
+  flex-wrap: wrap;
+}
+.toolbar .pfield {
+  margin: 0;
+}
 .toolbar .muted {
   margin-right: auto;
 }
