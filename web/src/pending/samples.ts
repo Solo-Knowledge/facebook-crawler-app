@@ -63,20 +63,3 @@ export const SAMPLE_FAILED_FILES = [
   { group: SAMPLE_GROUPS[0], file: "Video 1", reason: "Ổ đĩa gần đầy", tries: 1 },
   { group: SAMPLE_GROUPS[1], file: "Ảnh 2", reason: "Địa chỉ file đã hết hạn", tries: 3 },
 ];
-
-export const SAMPLE_BY_GROUP = SAMPLE_GROUPS.map((name, index) => ({
-  name,
-  fresh: 40 - index * 11,
-  changed: 9 - index * 3,
-  same: 120 - index * 30,
-  total: 600 - index * 150,
-}));
-
-export const SAMPLE_BY_SESSION = SAMPLE_SESSIONS.map((name, index) => ({
-  name,
-  groups: 2 - index,
-  fresh: 70 - index * 40,
-  changed: 14 - index * 8,
-  same: 190 - index * 120,
-  total: 900 - index * 400,
-}));

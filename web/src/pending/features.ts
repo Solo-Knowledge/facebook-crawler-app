@@ -6,7 +6,6 @@ export type PendingKey =
   | "upcoming"
   | "failed-files"
   | "backfill"
-  | "reports"
   | "connections"
   | "windows-task"
   | "disk"
@@ -21,7 +20,6 @@ export const PENDING: Record<PendingKey, { title: string; where: Route }> = {
   upcoming: { title: "Lượt chạy sắp tới", where: "luot-chay" },
   "failed-files": { title: "File ảnh và video bị lỗi", where: "luot-chay" },
   backfill: { title: "Lấy bài cũ", where: "luot-chay" },
-  reports: { title: "Báo cáo", where: "bao-cao" },
   connections: { title: "Kết nối database và MinIO", where: "he-thong" },
   "windows-task": { title: "Tác vụ Windows", where: "he-thong" },
   disk: { title: "Ổ đĩa", where: "he-thong" },

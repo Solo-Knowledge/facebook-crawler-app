@@ -52,3 +52,28 @@ export function excerpt(text: string | null, max = 120): string {
   if (!text) return "(không có nội dung)";
   return text.length > max ? `${text.slice(0, max)}…` : text;
 }
+
+const DAY = new Intl.DateTimeFormat("en-CA", { timeZone: ZONE });
+
+/** A calendar day as YYYY-MM-DD in Vietnam time. */
+export function vietnamDay(date: Date = new Date()): string {
+  return DAY.format(date);
+}
+
+/** Move a YYYY-MM-DD day by whole days (calendar arithmetic, no time zone involved). */
+export function shiftDay(day: string, days: number): string {
+  const moved = new Date(`${day}T00:00:00Z`);
+  moved.setUTCDate(moved.getUTCDate() + days);
+  return moved.toISOString().slice(0, 10);
+}
+
+/** YYYY-MM-DD as DD/MM/YYYY. */
+export function formatDay(day: string): string {
+  const [year, month, date] = day.split("-");
+  return `${date}/${month}/${year}`;
+}
+
+/** Share of `part` in `whole` as "12%", or "—" when there is nothing to divide by. */
+export function percent(part: number, whole: number): string {
+  return whole === 0 ? "—" : `${Math.round((part / whole) * 100)}%`;
+}

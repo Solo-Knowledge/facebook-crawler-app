@@ -9,6 +9,14 @@ export type Post = Schemas["PostOut"];
 export type Queue = Schemas["QueueOut"];
 export type Operation = Schemas["Operation"];
 export type SystemInfo = Schemas["SystemOut"];
+export type Report = Schemas["ReportOut"];
+export type ReportOptions = Schemas["ReportOptionsOut"];
+export interface ReportQuery {
+  start: string;
+  end: string;
+  groupId: string;
+  sessionId: string;
+}
 
 const POLL_MS = 2000;
 
@@ -40,6 +48,22 @@ export const useQueue = () =>
     queryKey: ["queue"],
     queryFn: () => api.get<Queue>("/queue"),
     refetchInterval: POLL_MS,
+  });
+export const useReport = ({ start, end, groupId, sessionId }: ReportQuery) =>
+  useQuery({
+    queryKey: ["report", start, end, groupId, sessionId],
+    queryFn: () => {
+      const query = new URLSearchParams({ start, end });
+      if (groupId) query.set("group_id", groupId);
+      if (sessionId) query.set("session_id", sessionId);
+      return api.get<Report>(`/reports?${query}`);
+    },
+    placeholderData: keepPreviousData,
+  });
+export const useReportOptions = () =>
+  useQuery({
+    queryKey: ["report-options"],
+    queryFn: () => api.get<ReportOptions>("/reports/options"),
   });
 export const useSystem = () =>
   useQuery({ queryKey: ["system"], queryFn: () => api.get<SystemInfo>("/system") });
