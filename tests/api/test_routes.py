@@ -15,6 +15,7 @@ from fbcrawler.core.application.sessions import JoinedGroups, SessionNotFoundErr
 from fbcrawler.core.config.settings import CrawlLimits
 from fbcrawler.core.domain.groups import GroupInfo
 from fbcrawler.core.domain.profiles import SessionCheck
+from fbcrawler.core.domain.results import RunResult
 from tests.api.conftest import Env
 
 GROUP = "https://www.facebook.com/groups/123/"
@@ -224,18 +225,80 @@ async def test_history_reads_runs_and_unknown_ones_are_not_found(env: Env) -> No
 
 async def test_setup_says_what_exists(env: Env) -> None:
     assert (await env.client.get("/api/setup")).json() == {
-        "browser": True,
+        "browser": False,  # saved, but never opened successfully
         "session": False,
         "group": False,
+        "run": False,
     }
-    env.set_browser(None)
+    env.set_tested("/opt/browser/chrome")
     session = env.make_session()
     await add_group(env, session)
+    assert (await env.client.get("/api/setup")).json()["session"] is False  # not checked yet
+    await env.services.sessions.start()
+    await env.services.accounts.set_status(session, "READY", datetime.now(UTC))
     assert (await env.client.get("/api/setup")).json() == {
-        "browser": False,
+        "browser": True,
         "session": True,
         "group": True,
+        "run": False,
     }
+    env.set_browser(None)
+    assert (await env.client.get("/api/setup")).json()["browser"] is False
+    env.set_browser("/other/chrome")  # a path that was not the one tested
+    assert (await env.client.get("/api/setup")).json()["browser"] is False
+
+
+async def seed_feed_run(env: Env, result: RunResult, *, finish: bool = True) -> None:
+    session = env.make_session()
+    target = await add_group(env, session)
+    runs = env.services.runs
+    run_id = await runs.start(target, uuid4(), {}, session_name="session-01")
+    step = await runs.start_step(run_id, "DISCOVER")
+    await runs.finish_step(step, result, "POST_BUDGET", {})
+    if finish:
+        await runs.finish(run_id)
+
+
+@pytest.mark.parametrize(
+    ("result", "finish", "expected"),
+    [
+        (RunResult.FIRST, True, True),
+        (RunResult.COMPLETE, True, True),
+        (RunResult.PARTIAL, True, True),
+        (RunResult.FAILED, True, False),
+        (RunResult.STOPPED, True, False),
+        (RunResult.FIRST, False, False),
+    ],
+)
+async def test_setup_run_needs_a_finished_run_that_read_posts(
+    env: Env, result: RunResult, finish: bool, expected: bool
+) -> None:
+    await seed_feed_run(env, result, finish=finish)
+    body = (await env.client.get("/api/setup")).json()
+    assert body["run"] is expected
+    # A finished run that read posts also proves the browser opens.
+    assert body["browser"] is expected
+
+
+async def test_browser_test_records_the_tested_path(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from fbcrawler.api.routes import system
+    from fbcrawler.core.adapters.browser.installed import BrowserLaunchError
+
+    async def fake_try(path: str) -> str:
+        if path == "/bad":
+            raise BrowserLaunchError(path, None, "1", "Không tìm thấy trình duyệt")
+        return "Mở được"
+
+    monkeypatch.setattr(system, "try_browser", fake_try)
+    assert env.services.settings.load().tested_browser is None
+    failed = await env.client.post("/api/browsers/test", json={"path": "/bad"})
+    await wait_for(env, failed.json()["id"])
+    assert env.services.settings.load().tested_browser is None
+    started = await env.client.post("/api/browsers/test", json={"path": "/x/chrome"})
+    assert (await wait_for(env, started.json()["id"]))["status"] == "DONE"
+    assert env.services.settings.load().tested_browser == "/x/chrome"
 
 
 async def test_check_runs_as_an_operation(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -65,6 +65,10 @@ class Env:
         settings = self.services.settings.load()
         self.services.settings.save(AppSettings(**{**settings.__dict__, "browser_path": path}))
 
+    def set_tested(self, path: str | None) -> None:
+        settings = self.services.settings.load()
+        self.services.settings.save(AppSettings(**{**settings.__dict__, "tested_browser": path}))
+
     def make_session(self, account_id: str = "100") -> UUID:
         folder = self.services.paths.staging / str(uuid4())
         folder.mkdir(parents=True)

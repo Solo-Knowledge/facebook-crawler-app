@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useConnectionLost } from "./api/connection";
 import { useQueue, useSetup } from "./api/queries";
@@ -9,6 +9,7 @@ import { Overview } from "./screens/Overview";
 import { Reports } from "./screens/Reports";
 import { RunDetail } from "./screens/RunDetail";
 import { Runs } from "./screens/Runs";
+import { Setup } from "./screens/Setup";
 import { Sessions } from "./screens/Sessions";
 import { System } from "./screens/System";
 
@@ -43,6 +44,8 @@ function Screen({ route }: { route: string }) {
       return <Overview />;
     case "bao-cao":
       return <Reports />;
+    case "thiet-lap":
+      return <Setup />;
     default:
       return <Groups />;
   }
@@ -51,16 +54,22 @@ function Screen({ route }: { route: string }) {
 export function App() {
   const [raw] = useRoute();
   const setup = useSetup();
-  // An empty address opens the overview once the three first steps are done, else the groups.
-  const first = setup.data;
-  const route =
-    raw !== ""
-      ? raw
-      : first
-        ? first.browser && first.session && first.group
-          ? "tong-quan"
-          : "nhom"
-        : null;
+  // An empty address opens the overview once all four setup steps are done, else the setup.
+  // When the setup cannot be read the groups open, so the page is never left blank. The choice
+  // is made once: later changes (a step finishing) must not move the page under the user.
+  const [landing, setLanding] = useState<string | null>(null);
+  useEffect(() => {
+    if (landing !== null) return;
+    const first = setup.data;
+    if (first) {
+      setLanding(
+        first.browser && first.session && first.group && first.run ? "tong-quan" : "thiet-lap",
+      );
+    } else if (setup.isError) {
+      setLanding("nhom");
+    }
+  }, [landing, setup.data, setup.isError]);
+  const route = raw !== "" ? raw : landing;
   const lost = useConnectionLost();
   useReloadOnQueueChange();
   return (
@@ -72,7 +81,7 @@ export function App() {
             Mất kết nối với app. Hãy kiểm tra cửa sổ lệnh đang chạy app, rồi mở lại địa chỉ trong đó.
           </div>
         )}
-        {route !== null && <Screen route={route} />}
+        {route !== null ? <Screen route={route} /> : <p className="muted">Đang tải…</p>}
       </main>
     </div>
   );

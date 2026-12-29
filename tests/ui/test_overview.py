@@ -150,10 +150,13 @@ async def test_running_group_has_a_stop_button(app_page: LiveApp) -> None:
 async def test_landing_depends_on_the_setup(app_page: LiveApp) -> None:
     live, page = app_page, app_page.page
     await live.open()
-    await expect(page.get_by_role("heading", level=1, name="Nhóm")).to_be_visible()
+    await expect(page.get_by_role("heading", level=1, name="Thiết lập lần đầu")).to_be_visible()
     assert page.url.endswith("/#/")
     session = live.make_session()
-    await live.add_group(session)
+    await live.services.sessions.start()
+    await live.services.accounts.set_status(session, "READY", datetime.now(UTC))
+    target = await live.add_group(session)
+    await live.seed_run(target)
     await live.open()
     await expect(page.get_by_role("heading", level=1, name="Tổng quan")).to_be_visible()
     await expect(

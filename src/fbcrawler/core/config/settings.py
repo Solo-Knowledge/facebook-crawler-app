@@ -38,6 +38,7 @@ class AppSettings:
     headed_crawl: bool = False
     limits: CrawlLimits = field(default_factory=CrawlLimits)
     log_days: int = 90
+    tested_browser: str | None = None  # the path that last opened in the browser test
 
     def __post_init__(self) -> None:
         if not 1 <= self.log_days <= 3650:
@@ -72,16 +73,18 @@ class SettingsStore:
             headed = raw.get("headed_crawl", False)
             limits = raw.get("limits", {})
             log_days = raw.get("log_days", 90)
+            tested = raw.get("tested_browser")
             if (
                 not isinstance(url, str)
                 or not (browser is None or isinstance(browser, str))
+                or not (tested is None or isinstance(tested, str))
                 or not isinstance(headed, bool)
                 or not isinstance(limits, dict)
                 or not _is_int(log_days)
                 or not all(_is_int(v) for v in limits.values())
             ):
                 raise damaged
-            return AppSettings(url, browser, headed, CrawlLimits(**limits), log_days)
+            return AppSettings(url, browser, headed, CrawlLimits(**limits), log_days, tested)
         except SettingsError:
             raise
         except (OSError, ValueError, TypeError):

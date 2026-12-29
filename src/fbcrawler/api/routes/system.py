@@ -110,7 +110,10 @@ async def list_browsers() -> BrowsersOut:
 @router.post("/browsers/test", response_model=Operation)
 async def test_browser(body: BrowserTestBody, services: Svc) -> Operation:
     async def work() -> Outcome:
-        return Outcome(OperationStatus.DONE, await try_browser(body.path))
+        note = await try_browser(body.path)
+        # Setup counts the browser as checked only for the path that opened.
+        services.settings.save(replace(services.settings.load(), tested_browser=body.path))
+        return Outcome(OperationStatus.DONE, note)
 
     try:
         return services.operations.start("browser-test", BROWSER_TEST, None, work)

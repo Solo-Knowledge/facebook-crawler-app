@@ -64,6 +64,7 @@ class SetupOut(BaseModel):
     browser: bool
     session: bool
     group: bool
+    run: bool
 
 
 class SessionOut(BaseModel):

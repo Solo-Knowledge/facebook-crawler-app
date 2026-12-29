@@ -1057,6 +1057,8 @@ export interface components {
             browser: boolean;
             /** Group */
             group: boolean;
+            /** Run */
+            run: boolean;
             /** Session */
             session: boolean;
         };

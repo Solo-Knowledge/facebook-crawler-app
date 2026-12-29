@@ -6,11 +6,11 @@ from playwright.async_api import Locator, expect
 
 from tests.ui.conftest import LiveApp
 
-OPENERS = {"schedule", "backfill", "setup-wizard"}
+OPENERS = {"schedule", "backfill"}
 SAMPLES = ("upcoming", "failed-files")
 EXPECTED = {
     "schedule", "upcoming", "failed-files", "backfill", "windows-task",
-    "worker-limits", "setup-wizard", "worker",
+    "worker-limits", "worker",
 }  # fmt: skip
 SAMPLE_TEXT = "Dữ liệu mẫu, không phải kết quả thật"
 

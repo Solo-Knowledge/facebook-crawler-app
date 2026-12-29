@@ -1524,6 +1524,10 @@
             "title": "Group",
             "type": "boolean"
           },
+          "run": {
+            "title": "Run",
+            "type": "boolean"
+          },
           "session": {
             "title": "Session",
             "type": "boolean"
@@ -1532,7 +1536,8 @@
         "required": [
           "browser",
           "session",
-          "group"
+          "group",
+          "run"
         ],
         "title": "SetupOut",
         "type": "object"
