@@ -1,7 +1,0 @@
-# Task 12 report
-Status: DONE_WITH_CONCERNS. Commit: "feat: build FacebookCrawler.exe".
-Files: packaging/app.spec, scripts/build_app.py, src/fbcrawler/desktop/selftest.py (+ConsoleShell), desktop/app.py (bundled_web, check_data, open_packaged, --selftest/--browser), desktop/windows.py (check_window), api/cli.py (open_app gets ready_web), .github/workflows/app.yml, docs/van-hanh.md row, tests/unit/test_build_app.py, test_selftest.py.
-RED: new tests failed (5 AttributeError + 1 import error for selftest; the 6 check_dist tests passed at once because build_app.py was written before the tests). GREEN: 336 unit tests pass; ruff check/format and mypy (also --platform win32) clean.
-Linux build: scripts/build_app.py ok (24s, 226M, no .local-browsers). Built program --selftest: exit 0 with 6 Dat lines, also with --browser (cached Chromium, headless), no process left, lock released; --data inside program folder refused (exit 1). dist/ and build/ are git-ignored.
-Choices: build_app.py does not import build_probe (no shared helpers, small duplication). Non-Windows main() runs only --selftest (ConsoleShell). Frozen app uses cli.open_app(ready_web=...) so npm is never called. Workflow adds setup-node (needed to build web).
-UNVERIFIED (cannot run here): the whole Windows workflow (PATH stripping, Start-Process quoting of Vietnamese paths, Edge path under ProgramFiles(x86), leftover-process check), windows.check_window (pywebview loaded event, 60 s), PyInstaller on Windows (pywebview hooks, tzdata, icon), the .exe itself. Workflow was not run.
