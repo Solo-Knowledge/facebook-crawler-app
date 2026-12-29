@@ -299,9 +299,11 @@ def test_failed_startup_says_where_the_log_is(
 def test_token_in_an_access_line_never_reaches_the_log_file(tmp_path: Path) -> None:
     import logging
 
+    from fbcrawler.core.config.logs import start_logging, stop_logging
+
     token = "T0kenValue-abcdef0123456789"
     paths = Paths.create(tmp_path / "data")
-    handler = cli._start_logging(paths)
+    handler = start_logging(paths.logs, 90)
     try:
         logging.getLogger("uvicorn.access").info(
             '%s - "%s %s HTTP/%s" %d', "127.0.0.1:5", "GET", f"/open?token={token}", "1.1", 303
@@ -309,7 +311,7 @@ def test_token_in_an_access_line_never_reaches_the_log_file(tmp_path: Path) -> N
         logging.getLogger("uvicorn.error").error("bad request /open?token=%s", token)
         logging.getLogger("fbcrawler.api.x").warning("url http://127.0.0.1:1/open?token=%s", token)
     finally:
-        cli._stop_logging(handler)
+        stop_logging(handler)
     text = (paths.logs / "app.log").read_text(encoding="utf-8")
     assert "/open?token=" in text  # the lines were written
     assert token not in text

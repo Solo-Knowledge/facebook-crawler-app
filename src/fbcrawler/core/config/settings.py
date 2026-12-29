@@ -37,6 +37,11 @@ class AppSettings:
     browser_path: str | None = None
     headed_crawl: bool = False
     limits: CrawlLimits = field(default_factory=CrawlLimits)
+    log_days: int = 90
+
+    def __post_init__(self) -> None:
+        if not 1 <= self.log_days <= 3650:
+            raise ValueError("log_days phải từ 1 đến 3650")
 
 
 def _is_int(value: object) -> bool:
@@ -66,15 +71,17 @@ class SettingsStore:
             browser = raw.get("browser_path")
             headed = raw.get("headed_crawl", False)
             limits = raw.get("limits", {})
+            log_days = raw.get("log_days", 90)
             if (
                 not isinstance(url, str)
                 or not (browser is None or isinstance(browser, str))
                 or not isinstance(headed, bool)
                 or not isinstance(limits, dict)
+                or not _is_int(log_days)
                 or not all(_is_int(v) for v in limits.values())
             ):
                 raise damaged
-            return AppSettings(url, browser, headed, CrawlLimits(**limits))
+            return AppSettings(url, browser, headed, CrawlLimits(**limits), log_days)
         except SettingsError:
             raise
         except (OSError, ValueError, TypeError):

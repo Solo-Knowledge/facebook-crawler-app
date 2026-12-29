@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from dataclasses import replace
 from datetime import UTC, datetime
+from pathlib import Path
 from uuid import UUID, uuid4
 
 import pytest
@@ -753,3 +754,83 @@ async def test_import_cookies_one_file_raising_does_not_stop_the_others(
         ("c", True),
     ]
     assert LEAK not in str(done)
+
+
+# -- disk and logs ----------------------------------------------------------------------------
+
+
+async def test_disk_reports_free_total_and_used(env: Env) -> None:
+    (env.services.paths.base / "file.bin").write_bytes(b"x" * 100)
+    body = (await env.client.get("/api/system/disk")).json()
+    assert body["free_bytes"] > 0 and body["total_bytes"] >= body["free_bytes"]
+    assert body["used_bytes"] >= 100
+
+
+async def test_log_days_is_saved_and_old_logs_are_pruned_at_once(env: Env) -> None:
+    import os
+
+    logs = env.services.paths.logs
+    logs.mkdir(parents=True, exist_ok=True)
+    old = logs / "app.log.2020-01-01"
+    old.write_text("x", encoding="utf-8")
+    os.utime(old, (1_000_000, 1_000_000))
+    keep = logs / "app.log"
+    keep.write_text("x", encoding="utf-8")
+    assert (await env.client.get("/api/system")).json()["log_days"] == 90
+    response = await env.client.put("/api/system", json=system_body(env, log_days=30))
+    assert response.status_code == 200 and response.json()["log_days"] == 30
+    assert env.services.settings.load().log_days == 30
+    assert not old.exists() and keep.exists()
+
+
+async def test_saving_the_browser_and_headed_without_log_days_keeps_log_days(env: Env) -> None:
+    env.services.settings.save(replace(env.services.settings.load(), log_days=12))
+    body = system_body(env, headed_crawl=True)
+    response = await env.client.put("/api/system", json=body)
+    assert response.status_code == 200
+    saved = env.services.settings.load()
+    assert saved.log_days == 12 and saved.headed_crawl is True
+
+
+async def test_log_days_out_of_range_is_refused(env: Env) -> None:
+    for bad in (0, 3651):
+        response = await env.client.put("/api/system", json=system_body(env, log_days=bad))
+        assert response.status_code == 422
+
+
+async def test_open_logs_opens_the_folder(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    from fbcrawler.api.routes import system
+
+    opened: list[Path] = []
+    monkeypatch.setattr(system, "open_folder", opened.append)
+    response = await env.client.post("/api/system/open-logs")
+    assert response.status_code == 204
+    assert opened == [env.services.paths.logs] and env.services.paths.logs.is_dir()
+
+
+async def test_open_logs_failure_is_a_conflict(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    from fbcrawler.api.routes import system
+
+    def boom(path: Path) -> None:
+        raise OSError("no opener")
+
+    monkeypatch.setattr(system, "open_folder", boom)
+    assert_error(await env.client.post("/api/system/open-logs"), 409, "OPEN_FAILED")
+
+
+def test_open_folder_never_uses_a_shell(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    import subprocess
+    import sys
+
+    from fbcrawler.core.adapters import disk
+
+    seen: dict[str, object] = {}
+
+    def fake_popen(argv: object, **kwargs: object) -> None:
+        seen["argv"], seen["kwargs"] = argv, kwargs
+
+    monkeypatch.setattr(subprocess, "Popen", fake_popen)
+    monkeypatch.setattr(sys, "platform", "linux")
+    disk.open_folder(tmp_path)
+    assert seen["argv"] == ["xdg-open", str(tmp_path)]
+    assert not seen["kwargs"].get("shell")  # type: ignore[attr-defined]

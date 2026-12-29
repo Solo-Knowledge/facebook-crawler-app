@@ -319,6 +319,29 @@
         "title": "DayRowOut",
         "type": "object"
       },
+      "DiskOut": {
+        "properties": {
+          "free_bytes": {
+            "title": "Free Bytes",
+            "type": "integer"
+          },
+          "total_bytes": {
+            "title": "Total Bytes",
+            "type": "integer"
+          },
+          "used_bytes": {
+            "title": "Used Bytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "free_bytes",
+          "total_bytes",
+          "used_bytes"
+        ],
+        "title": "DiskOut",
+        "type": "object"
+      },
       "EnabledBody": {
         "properties": {
           "enabled": {
@@ -1608,11 +1631,16 @@
           "headed_crawl": {
             "title": "Headed Crawl",
             "type": "boolean"
+          },
+          "log_days": {
+            "title": "Log Days",
+            "type": "integer"
           }
         },
         "required": [
           "browser_path",
           "headed_crawl",
+          "log_days",
           "data_dir",
           "database_kind",
           "database_path"
@@ -1636,6 +1664,19 @@
           "headed_crawl": {
             "title": "Headed Crawl",
             "type": "boolean"
+          },
+          "log_days": {
+            "anyOf": [
+              {
+                "maximum": 3650.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Log Days"
           }
         },
         "required": [
@@ -2874,6 +2915,35 @@
           }
         },
         "summary": "Put System"
+      }
+    },
+    "/api/system/disk": {
+      "get": {
+        "operationId": "get_disk_api_system_disk_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiskOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Disk"
+      }
+    },
+    "/api/system/open-logs": {
+      "post": {
+        "operationId": "open_logs_api_system_open_logs_post",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Open Logs"
       }
     }
   }

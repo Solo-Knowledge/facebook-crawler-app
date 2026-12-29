@@ -1,14 +1,14 @@
 import { useEffect, useState } from "react";
 import { ApiError, api } from "../api/client";
+import { formatBytes } from "../format";
 import {
   startOperation,
   useAction,
   useBrowsers,
+  useDisk,
   useOperation,
   useSystem,
 } from "../api/queries";
-import { Connections } from "./pending/Connections";
-import { Disk } from "./pending/Disk";
 import { SetupWizard } from "./pending/SetupWizard";
 import { WindowsTask } from "./pending/WindowsTask";
 import { WorkerLimits } from "./pending/WorkerLimits";
@@ -18,6 +18,8 @@ export function System() {
   const browsers = useBrowsers();
   const [path, setPath] = useState("");
   const [headed, setHeaded] = useState(false);
+  const [logDays, setLogDays] = useState("90");
+  const disk = useDisk();
   const [loaded, setLoaded] = useState(false);
   const [operationId, setOperationId] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
@@ -29,6 +31,7 @@ export function System() {
     if (system.data && !loaded) {
       setPath(system.data.browser_path ?? "");
       setHeaded(system.data.headed_crawl);
+      setLogDays(String(system.data.log_days));
       setLoaded(true);
     }
   }, [system.data, loaded]);
@@ -49,6 +52,7 @@ export function System() {
         await api.put("/system", {
           browser_path: path.trim() === "" ? null : path.trim(),
           headed_crawl: headed,
+          log_days: Number(logDays),
         });
         setSaved(true);
       } catch (error) {
@@ -57,6 +61,16 @@ export function System() {
     },
     ["system", "setup", "sessions"],
   );
+
+  const openLogs = useAction(async () => {
+    setProblem(null);
+    try {
+      await api.post("/system/open-logs");
+    } catch (error) {
+      setProblem(error instanceof ApiError ? error.message : "Không mở được thư mục nhật ký");
+    }
+  });
+  const daysValid = /^\d+$/.test(logDays) && Number(logDays) >= 1 && Number(logDays) <= 3650;
 
   const testing = operation.data?.status === "RUNNING";
   const data = system.data;
@@ -69,7 +83,12 @@ export function System() {
           Thiết lập lần đầu
         </button>
       </div>
-      <Connections />
+      <div className="panel">
+        <h2>Kết nối</h2>
+        <p className="muted">
+          Kết nối SQL Server, PostgreSQL và MinIO: dành cho bản chạy trên server.
+        </p>
+      </div>
 
       <div className="panel">
         <h2>Trình duyệt</h2>
@@ -158,15 +177,62 @@ export function System() {
         <button
           type="button"
           className="primary"
-          disabled={!loaded || save.isPending}
+          disabled={!loaded || save.isPending || !daysValid}
           onClick={() => save.mutate(undefined)}
         >
           Lưu thay đổi
         </button>
       </div>
 
+      <div className="panel">
+        <h2>Nhật ký</h2>
+        <div className="field">
+          <label htmlFor="log-days">Giữ nhật ký (ngày)</label>
+          <input
+            id="log-days"
+            type="number"
+            min={1}
+            max={3650}
+            value={logDays}
+            onChange={(event) => setLogDays(event.target.value)}
+          />
+        </div>
+        {!daysValid && (
+          <p role="alert" className="notice notice-bad">
+            Số ngày phải từ 1 đến 3650.
+          </p>
+        )}
+        <div className="actions left">
+          <button type="button" onClick={() => openLogs.mutate(undefined)}>
+            Mở thư mục nhật ký
+          </button>
+        </div>
+      </div>
+
       <WindowsTask />
-      <Disk />
+      <div className="panel">
+        <h2>Ổ đĩa</h2>
+        {disk.data ? (
+          <dl className="facts">
+            <dt>Còn trống</dt>
+            <dd>
+              {formatBytes(disk.data.free_bytes)} trên {formatBytes(disk.data.total_bytes)}
+            </dd>
+            <dt>App đang dùng</dt>
+            <dd>{formatBytes(disk.data.used_bytes)}</dd>
+          </dl>
+        ) : (
+          <p className="muted">Đang đọc dung lượng…</p>
+        )}
+        <p className="muted">
+          Khi ổ đĩa còn dưới 1 GB, app ngừng tải ảnh và video; việc đọc nội dung vẫn tiếp tục.
+        </p>
+        <div className="actions left">
+          <button type="button" onClick={() => void disk.refetch()}>
+            Đọc lại
+          </button>
+        </div>
+      </div>
       <WorkerLimits />
 
       {data && (

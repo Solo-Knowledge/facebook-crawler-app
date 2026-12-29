@@ -77,3 +77,11 @@ export function formatDay(day: string): string {
 export function percent(part: number, whole: number): string {
   return whole === 0 ? "—" : `${Math.round((part / whole) * 100)}%`;
 }
+
+/** A size for people: GB above a gigabyte, MB above a megabyte, otherwise KB. */
+export function formatBytes(bytes: number): string {
+  const number = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 1 });
+  if (bytes >= 1024 ** 3) return `${number.format(bytes / 1024 ** 3)} GB`;
+  if (bytes >= 1024 ** 2) return `${number.format(bytes / 1024 ** 2)} MB`;
+  return `${number.format(bytes / 1024)} KB`;
+}

@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import replace
+from datetime import datetime
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Response
 from sqlalchemy.engine import make_url
 
 from fbcrawler.api.operations import OperationBusyError, Outcome
@@ -15,6 +16,7 @@ from fbcrawler.api.schemas import (
     BrowserOut,
     BrowsersOut,
     BrowserTestBody,
+    DiskOut,
     Operation,
     OperationStatus,
     SystemOut,
@@ -22,6 +24,8 @@ from fbcrawler.api.schemas import (
 )
 from fbcrawler.api.services import Services
 from fbcrawler.core.adapters.browser.installed import find_browsers, supported_version, try_browser
+from fbcrawler.core.adapters.disk import free_bytes, open_folder, total_bytes, used_bytes
+from fbcrawler.core.config.logs import prune_logs
 from fbcrawler.core.config.settings import AppSettings
 
 router = APIRouter()
@@ -34,6 +38,7 @@ def _system_out(services: Services, settings: AppSettings) -> SystemOut:
     return SystemOut(
         browser_path=settings.browser_path,
         headed_crawl=settings.headed_crawl,
+        log_days=settings.log_days,
         data_dir=str(services.paths.base),
         database_kind=url.get_backend_name(),
         database_path=url.database,
@@ -53,6 +58,7 @@ async def put_system(body: SystemUpdate, services: Svc) -> SystemOut:
         current,
         browser_path=browser,
         headed_crawl=body.headed_crawl,
+        log_days=body.log_days if body.log_days is not None else current.log_days,
     )
     if browser != current.browser_path:
         # Groups that only wait do not block: a queue halted by a bad browser needs this change.
@@ -67,7 +73,29 @@ async def put_system(body: SystemUpdate, services: Svc) -> SystemOut:
         # goes first, so that a failure never leaves READY next to a browser nobody checked.
         await services.accounts.reset_all()
     services.settings.save(updated)
+    prune_logs(services.paths.logs, updated.log_days, datetime.now().astimezone())
     return _system_out(services, updated)
+
+
+@router.get("/system/disk", response_model=DiskOut)
+async def get_disk(services: Svc) -> DiskOut:
+    base = services.paths.base
+    return DiskOut(
+        free_bytes=await asyncio.to_thread(free_bytes, base),
+        total_bytes=await asyncio.to_thread(total_bytes, base),
+        used_bytes=await asyncio.to_thread(used_bytes, base),
+    )
+
+
+@router.post("/system/open-logs", status_code=204)
+async def open_logs(services: Svc) -> Response:
+    folder = services.paths.logs
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        open_folder(folder)
+    except OSError:
+        raise ApiError(409, "OPEN_FAILED", "Không mở được thư mục nhật ký") from None
+    return Response(status_code=204)
 
 
 @router.get("/browsers", response_model=BrowsersOut)

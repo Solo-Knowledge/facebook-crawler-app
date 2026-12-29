@@ -6,7 +6,6 @@ import argparse
 import asyncio
 import contextlib
 import logging
-import logging.handlers
 import os
 import socket
 import sys
@@ -27,13 +26,9 @@ from fbcrawler.core.adapters.database.engine import (
     UnsupportedDatabaseError,
     UpgradeError,
 )
+from fbcrawler.core.config.logs import LOG_FILE, start_logging, stop_logging
 from fbcrawler.core.config.paths import Paths
-from fbcrawler.core.config.redaction import RedactionFilter
 from fbcrawler.core.config.settings import SettingsError
-
-LOG_FILE = "app.log"
-LOG_BYTES = 5 * 1024 * 1024
-LOG_FILES = 5
 
 
 class AppRunningError(Exception):
@@ -101,26 +96,6 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _start_logging(paths: Paths) -> logging.Handler:
-    paths.logs.mkdir(parents=True, exist_ok=True)
-    handler = logging.handlers.RotatingFileHandler(
-        paths.logs / LOG_FILE, maxBytes=LOG_BYTES, backupCount=LOG_FILES, encoding="utf-8"
-    )
-    handler.addFilter(RedactionFilter())
-    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
-    for name in ("fbcrawler", "uvicorn"):
-        logger = logging.getLogger(name)
-        logger.addHandler(handler)
-        logger.setLevel(logging.INFO)
-    return handler
-
-
-def _stop_logging(handler: logging.Handler) -> None:
-    for name in ("fbcrawler", "uvicorn"):
-        logging.getLogger(name).removeHandler(handler)
-    handler.close()
-
-
 def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     data = (Path(args.data).expanduser() if args.data else default_data_dir()).resolve()
@@ -160,13 +135,13 @@ def _run(paths: Paths, root: Path | None, port: int, open_browser: bool) -> int:
     ) as error:
         say(str(error), error=True)
         return 1
-    handler = _start_logging(paths)
+    handler = start_logging(paths.logs, services.settings.load().log_days)
     try:
         return asyncio.run(_serve(services, new_token(), web_dir, port, open_browser))
     except KeyboardInterrupt:
         return 0
     finally:
-        _stop_logging(handler)
+        stop_logging(handler)
 
 
 async def _serve(

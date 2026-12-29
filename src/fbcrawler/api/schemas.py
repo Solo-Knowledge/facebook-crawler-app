@@ -269,14 +269,22 @@ class StopBody(BaseModel):
 class SystemUpdate(BaseModel):
     browser_path: str | None
     headed_crawl: bool
+    log_days: int | None = Field(default=None, ge=1, le=3650)
 
 
 class SystemOut(BaseModel):
     browser_path: str | None
     headed_crawl: bool
+    log_days: int
     data_dir: str
     database_kind: str
     database_path: str | None
+
+
+class DiskOut(BaseModel):
+    free_bytes: int
+    total_bytes: int
+    used_bytes: int
 
 
 class BrowserOut(BaseModel):
