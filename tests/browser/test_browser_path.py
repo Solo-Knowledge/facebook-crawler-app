@@ -11,7 +11,11 @@ from typing import Any
 import pytest
 from playwright.async_api import BrowserType, async_playwright
 
-from fbcrawler.core.adapters.browser.installed import BrowserLaunchError, try_browser
+from fbcrawler.core.adapters.browser.installed import (
+    BrowserLaunchError,
+    find_browsers,
+    try_browser,
+)
 from fbcrawler.core.adapters.browser.process import kill_browsers
 from fbcrawler.core.adapters.browser.profile_lock import SessionBusyError
 from fbcrawler.core.adapters.browser.runtime import BrowserRuntime
@@ -148,3 +152,7 @@ async def test_try_browser_names_the_mode_that_failed(
 async def test_try_browser_rejects_what_is_not_a_browser(path: str) -> None:
     with pytest.raises(BrowserLaunchError):
         await try_browser(path)
+
+
+async def test_bundled_chromium_is_found_from_inside_a_running_loop(chromium_path: str) -> None:
+    assert chromium_path in [browser.path for browser in find_browsers()]

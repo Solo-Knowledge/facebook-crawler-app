@@ -32,6 +32,8 @@ from tests.support import comments, feed
 from tests.support.site import FIRST, HOME, Site
 
 LIMITS = CrawlLimits()
+# Only tells a run that ends from one that hangs; a Windows CI machine can need over 20 seconds.
+ENDS_WITHIN = 90
 
 
 @dataclass
@@ -354,7 +356,7 @@ async def test_browser_that_never_closes_is_killed(
         close_seconds=0.5,
     )
     run_id = await asyncio.wait_for(
-        crawler.crawl(world.target.id, LIMITS, False, lambda *_: None), timeout=12
+        crawler.crawl(world.target.id, LIMITS, False, lambda *_: None), timeout=ENDS_WITHIN
     )
     view = await world.runs.get(run_id)
     assert view is not None and view.finished_at is not None
@@ -386,7 +388,7 @@ async def test_close_that_cannot_be_ended_still_finishes_the_run(
         close_seconds=0.3,
     )
     run_id = await asyncio.wait_for(
-        crawler.crawl(world.target.id, LIMITS, False, lambda *_: None), timeout=20
+        crawler.crawl(world.target.id, LIMITS, False, lambda *_: None), timeout=ENDS_WITHIN
     )
     view = await world.runs.get(run_id)
     assert view is not None and view.finished_at is not None
