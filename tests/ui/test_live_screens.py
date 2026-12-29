@@ -1,0 +1,248 @@
+"""The real screens in a real browser, against the real API and a crawler that is driven by hand."""
+
+from __future__ import annotations
+
+import asyncio
+
+import pytest
+from playwright.async_api import expect
+
+from fbcrawler.core.application.sessions import JoinedGroups
+from fbcrawler.core.domain.groups import GroupInfo
+from tests.ui.conftest import XSS, LiveApp
+
+URLS = "https://www.facebook.com/groups/111/\nhttps://www.facebook.com/groups/222/"
+
+
+async def goto(live: LiveApp, screen: str) -> None:
+    await (
+        live.page.get_by_role("navigation", name="Menu chính")
+        .get_by_role("link", name=screen, exact=True)
+        .click()
+    )
+
+
+async def add_two_groups_by_url(live: LiveApp) -> None:
+    page = live.page
+    await page.get_by_role("button", name="Thêm nhóm").first.click()
+    dialog = page.get_by_role("dialog", name="Thêm nhóm")
+    await dialog.get_by_label("Session", exact=True).select_option(label="session-01")
+    await dialog.get_by_label("Địa chỉ nhóm (mỗi dòng một địa chỉ)").fill(URLS)
+    await dialog.get_by_role("button", name="Thêm", exact=True).click()
+    await expect(page.get_by_role("dialog")).to_have_count(0)
+    await expect(page.get_by_role("row").filter(has_text="111")).to_be_visible()
+
+
+async def test_first_open_shows_the_next_step(app_page: LiveApp) -> None:
+    live, page = app_page, app_page.page
+    live.set_browser(None)
+    await page.reload()
+    steps = page.get_by_role("list", name="Việc cần làm tiếp theo")
+    current = steps.locator('[aria-current="step"]')
+    await expect(current).to_have_count(1)
+    await expect(current).to_contain_text("Chọn trình duyệt")
+    live.set_browser("/opt/browser/chrome")
+    await page.reload()
+    await expect(page.locator('[aria-current="step"]')).to_contain_text("Đăng nhập tài khoản")
+    session = live.make_session()
+    await page.reload()
+    await expect(page.locator('[aria-current="step"]')).to_contain_text("Thêm nhóm")
+    await live.add_group(session)
+    await page.reload()
+    await expect(page.get_by_role("list", name="Việc cần làm tiếp theo")).to_have_count(0)
+    await expect(page.get_by_role("row").filter(has_text="Việc làm IT Hà Nội")).to_be_visible()
+
+
+async def test_add_groups_by_url_and_run(app_page: LiveApp) -> None:
+    live, page = app_page, app_page.page
+    live.make_session()
+    await page.reload()
+    await add_two_groups_by_url(live)
+    await page.get_by_role("checkbox", name="Chọn tất cả nhóm").check()
+    await page.get_by_role("button", name="Chạy ngay").click()
+    first = page.get_by_role("row").filter(has_text="111")
+    second = page.get_by_role("row").filter(has_text="222")
+    await expect(first).to_contain_text("32/50", timeout=3000)
+    await expect(second).to_contain_text("Đang chờ", timeout=3000)
+    assert len(live.crawler.started) == 1
+
+
+async def test_add_from_joined_groups_says_when_the_list_is_incomplete(
+    app_page: LiveApp, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    live, page = app_page, app_page.page
+    live.make_session()
+
+    async def scan(session_id: object) -> JoinedGroups:
+        found = GroupInfo("9", "Nhóm Chín", "https://www.facebook.com/groups/9/")
+        return JoinedGroups([found], False, "Chỉ thấy một nhóm")
+
+    monkeypatch.setattr(live.services.sessions, "joined_groups", scan)
+    await page.reload()
+    await page.get_by_role("button", name="Thêm nhóm").first.click()
+    dialog = page.get_by_role("dialog", name="Thêm nhóm")
+    await dialog.get_by_role("tab", name="Chọn từ nhóm đã tham gia").click()
+    await dialog.get_by_role("button", name="Quét nhóm đã tham gia").click()
+    await expect(dialog.get_by_role("alert")).to_contain_text("Danh sách chưa đầy đủ")
+    await dialog.get_by_role("checkbox", name="Nhóm Chín").check()
+    await dialog.get_by_role("button", name="Thêm", exact=True).click()
+    await expect(page.get_by_role("row").filter(has_text="Nhóm Chín")).to_be_visible()
+
+
+async def test_reload_keeps_the_running_crawl_on_screen(app_page: LiveApp) -> None:
+    live, page = app_page, app_page.page
+    session = live.make_session()
+    await live.add_group(session)
+    await page.reload()
+    await page.get_by_role("checkbox", name="Chọn nhóm Việc làm IT Hà Nội").check()
+    await page.get_by_role("button", name="Chạy ngay").click()
+    row = page.get_by_role("row").filter(has_text="Việc làm IT Hà Nội")
+    await expect(row).to_contain_text("32/50", timeout=3000)
+    await page.reload()
+    await expect(row).to_contain_text("32/50", timeout=3000)
+    await goto(live, "Lượt chạy")
+    await expect(page.get_by_role("region", name="Đang chạy")).to_contain_text("32/50")
+
+
+async def test_stop_current_and_stop_all(app_page: LiveApp) -> None:
+    live, page = app_page, app_page.page
+    session = live.make_session()
+    await live.add_group(session, "111", "Nhóm Một")
+    await live.add_group(session, "222", "Nhóm Hai")
+    await live.add_group(session, "333", "Nhóm Ba")
+    await page.reload()
+    await page.get_by_role("checkbox", name="Chọn tất cả nhóm").check()
+    await page.get_by_role("button", name="Chạy ngay").click()
+    await goto(live, "Lượt chạy")
+    running = page.get_by_role("region", name="Đang chạy")
+    waiting = page.get_by_role("region", name="Đang chờ")
+    await expect(running).to_contain_text("32/50", timeout=3000)
+    first = (await running.get_by_role("heading").inner_text()).strip()
+    await page.get_by_role("button", name="Dừng nhóm đang chạy").click()
+    await expect(running.get_by_role("heading")).not_to_have_text(first, timeout=5000)
+    assert live.crawler.cancels == 1
+    await expect(waiting.get_by_role("listitem")).to_have_count(1)
+    await page.get_by_role("button", name="Dừng tất cả").click()
+    await expect(page.get_by_text("Không có lượt nào đang chạy")).to_be_visible(timeout=5000)
+    assert live.crawler.cancels == 2
+    await expect(page.get_by_role("region", name="Đang chờ")).to_contain_text("Không có nhóm nào")
+
+
+async def test_run_detail(app_page: LiveApp) -> None:
+    live, page = app_page, app_page.page
+    session = live.make_session()
+    group = await live.add_group(session)
+    await live.seed_run(group)
+    await goto(live, "Lượt chạy")
+    await page.get_by_role("link", name="Xem lượt chạy Việc làm IT Hà Nội").click()
+    await expect(page.get_by_role("heading", name="Việc làm IT Hà Nội", level=1)).to_be_visible()
+    summary = page.get_by_role("region", name="Kết quả")
+    await expect(summary).to_contain_text("Lần đầu")
+    await expect(summary).to_contain_text("Một phần")
+    await expect(summary).to_contain_text("Đã đủ số bài tối đa")
+    attention = page.get_by_role("region", name="Cần chú ý")
+    await expect(attention).to_contain_text("2 bài không đọc được")
+    await expect(attention).to_contain_text("1 bài bị cắt chữ")
+    posts = page.get_by_role("table", name="Bài đã gặp")
+    await expect(posts.get_by_role("row")).to_have_count(4)  # header and three posts
+    link = posts.get_by_role("link", name="Mở trên Facebook").first
+    await expect(link).to_have_attribute("target", "_blank")
+    await expect(link).to_have_attribute("rel", "noreferrer")
+    await posts.get_by_role("button", name="Xem bài Tuyển lập trình viên Python").click()
+    dialog = page.get_by_role("dialog", name="Chi tiết bài")
+    comment = dialog.get_by_role("article").filter(has_text="Bình luận gốc của người B")
+    reply = dialog.get_by_role("article").filter(has_text="Câu trả lời của người C")
+    await expect(comment).to_be_visible()
+    await expect(reply).to_be_visible()
+    box_comment, box_reply = await comment.bounding_box(), await reply.bounding_box()
+    assert box_comment is not None and box_reply is not None
+    assert box_reply["x"] > box_comment["x"] + 10
+
+
+async def test_post_text_is_not_run_as_html(app_page: LiveApp) -> None:
+    live, page = app_page, app_page.page
+    session = live.make_session()
+    group = await live.add_group(session)
+    run_id = await live.seed_run(group)
+    await page.goto(f"{live.base}/#/luot-chay/{run_id}")
+    posts = page.get_by_role("table", name="Bài đã gặp")
+    await expect(posts.get_by_text(XSS, exact=True)).to_be_visible()
+    await posts.get_by_role("button", name=f"Xem bài {XSS}").click()
+    await expect(page.get_by_role("dialog", name="Chi tiết bài").get_by_text(XSS)).to_be_visible()
+    assert await page.locator("img").count() == 0
+    await asyncio.sleep(0.3)
+    assert await page.evaluate("window.hacked") is None
+
+
+async def test_delete_session_asks_first(app_page: LiveApp) -> None:
+    live, page = app_page, app_page.page
+    session = live.make_session()
+    await live.add_group(session)
+    await goto(live, "Session")
+    row = page.get_by_role("row").filter(has_text="session-01")
+    await expect(row).to_contain_text("Chưa kiểm tra")
+    await row.get_by_role("button", name="Xóa session-01").click()
+    confirm = page.get_by_role("dialog", name="Xóa session")
+    await expect(confirm).to_contain_text("session-01")
+    await confirm.get_by_role("button", name="Hủy").click()
+    await expect(row).to_be_visible()
+    assert len(live.services.store.list()) == 1
+    await row.get_by_role("button", name="Xóa session-01").click()
+    await (
+        page.get_by_role("dialog", name="Xóa session")
+        .get_by_role("button", name="Xóa", exact=True)
+        .click()
+    )
+    await expect(page.get_by_role("row").filter(has_text="session-01")).to_have_count(0)
+    assert live.services.store.list() == []
+    await goto(live, "Nhóm")
+    await expect(page.get_by_role("row").filter(has_text="Việc làm IT Hà Nội")).to_contain_text(
+        "Chưa có session"
+    )
+
+
+async def test_login_says_where_to_sign_in_and_can_be_cancelled(
+    app_page: LiveApp, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    live, page = app_page, app_page.page
+
+    async def slow_login(session_id: object) -> None:
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(live.services.sessions, "login", slow_login)
+    await goto(live, "Session")
+    await page.get_by_role("button", name="Đăng nhập session mới").click()
+    await expect(page.get_by_text("Cửa sổ trình duyệt đã mở, hãy đăng nhập ở đó")).to_be_visible()
+    await page.get_by_role("button", name="Hủy đăng nhập").click()
+    await expect(page.get_by_text("Cửa sổ trình duyệt đã mở")).to_have_count(0)
+    await expect(page.get_by_role("status")).to_contain_text("Đã hủy")
+
+
+async def test_browser_test_failure_shows_the_message(app_page: LiveApp) -> None:
+    live, page = app_page, app_page.page
+    await goto(live, "Hệ thống")
+    await page.get_by_label("Đường dẫn trình duyệt").fill("/khong/co/trinh-duyet")
+    await page.get_by_role("button", name="Mở thử").click()
+    await expect(page.get_by_role("alert")).to_contain_text("Không tìm thấy trình duyệt")
+
+
+async def test_server_gone_is_shown(app_page: LiveApp) -> None:
+    live, page = app_page, app_page.page
+    await expect(page.get_by_text("Mất kết nối với app")).to_have_count(0)
+    await asyncio.to_thread(live.stop_server)
+    await expect(page.get_by_text("Mất kết nối với app")).to_be_visible(timeout=6000)
+
+
+async def test_no_console_errors_on_any_screen(app_page: LiveApp) -> None:
+    live, page = app_page, app_page.page
+    session = live.make_session()
+    group = await live.add_group(session)
+    run_id = await live.seed_run(group)
+    await page.reload()
+    for screen in ("Session", "Nhóm", "Lượt chạy", "Hệ thống"):
+        await goto(live, screen)
+        await expect(page.get_by_role("heading", level=1, name=screen)).to_be_visible()
+        await page.wait_for_load_state("networkidle")
+    await page.goto(f"{live.base}/#/luot-chay/{run_id}")
+    await expect(page.get_by_role("table", name="Bài đã gặp")).to_be_visible()
+    assert live.errors == []
