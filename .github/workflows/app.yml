@@ -1,0 +1,74 @@
+name: App
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - packaging/**
+      - scripts/build_app.py
+      - src/fbcrawler/**
+      - web/**
+      - pyproject.toml
+      - uv.lock
+      - .github/workflows/app.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: app-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHONUTF8: "1"
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - run: uv sync --locked --all-groups
+      - run: uv run --locked --all-groups python scripts/build_app.py
+      - name: Run the copy in a folder with spaces and Vietnamese letters, without Node.js, uv or Python
+        shell: pwsh
+        run: |
+          $target = "C:\Thử app crawl"
+          Copy-Item -Recurse dist\FacebookCrawler $target
+          # The program must not find any tool of the build machine.
+          $tools = "node.exe", "npm.cmd", "uv.exe", "python.exe", "py.exe"
+          $kept = $env:PATH -split ";" | Where-Object {
+            $folder = $_
+            $folder -and -not ($tools | Where-Object { Test-Path (Join-Path $folder $_) })
+          }
+          $env:PATH = $kept -join ";"
+          foreach ($tool in "node", "npm", "uv", "python") {
+            if (Get-Command $tool -ErrorAction SilentlyContinue) { Write-Error "$tool còn trong PATH"; exit 1 }
+          }
+          Remove-Item Env:PLAYWRIGHT_BROWSERS_PATH -ErrorAction SilentlyContinue
+          $edge = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
+          if (-not (Test-Path $edge)) { Write-Error "Không thấy Edge ở $edge"; exit 1 }
+          $report = Join-Path $env:RUNNER_TEMP "baocao-app.txt"
+          $before = @(Get-Process node -ErrorAction SilentlyContinue | ForEach-Object Id)
+          # The program has no console, so its report goes to a file.
+          $process = Start-Process -FilePath "$target\FacebookCrawler.exe" -Wait -PassThru -ArgumentList @(
+            "--data", "`"C:\Dữ liệu app`"", "--selftest", "`"$report`"", "--browser", "`"$edge`""
+          )
+          if (Test-Path $report) { Get-Content -Encoding utf8 $report } else { Write-Host "Không có báo cáo" }
+          if ($process.ExitCode -ne 0) { Write-Error "Self-test trả về mã $($process.ExitCode)"; exit 1 }
+          Start-Sleep -Seconds 5
+          $left = @(Get-Process FacebookCrawler -ErrorAction SilentlyContinue)
+          $left += @(Get-Process node -ErrorAction SilentlyContinue | Where-Object { $before -notcontains $_.Id })
+          $left += @(Get-CimInstance Win32_Process -Filter "Name = 'msedge.exe'" |
+            Where-Object { $_.CommandLine -like "*fbcrawler-try-*" })
+          if ($left) { $left | Format-Table Id, Name; Write-Error "Còn tiến trình của app đang chạy"; exit 1 }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FacebookCrawler-windows
+          path: dist/FacebookCrawler/
+          if-no-files-found: error
+          retention-days: 14

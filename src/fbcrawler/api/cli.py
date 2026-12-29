@@ -118,15 +118,22 @@ def check_data_folder(data: Path, root: Path | None) -> None:
         )
 
 
-def open_app(paths: Paths, root: Path | None) -> tuple[Services, Path]:
+def open_app(
+    paths: Paths, root: Path | None, ready_web: Path | None = None
+) -> tuple[Services, Path]:
     """Build the screen if needed and open the data. Only the holder of `app.lock` may call this.
+
+    `ready_web` is a screen that is already built (the packaged app): npm is never called.
 
     Raises StartError.
     """
     try:
-        if root is None:
+        if ready_web is not None:
+            web_dir = ready_web
+        elif root is None:
             raise WebBuildError("Chưa dựng được giao diện: hãy chạy app từ mã nguồn của dự án")
-        web_dir = ensure_web_built(root)
+        else:
+            web_dir = ensure_web_built(root)
         services = build_services(paths)
     except (
         WebBuildError,

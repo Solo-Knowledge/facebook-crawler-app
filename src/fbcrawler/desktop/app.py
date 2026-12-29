@@ -17,8 +17,10 @@ from fbcrawler.api import cli
 from fbcrawler.api.cli import say
 from fbcrawler.api.security import new_token
 from fbcrawler.api.server import AppServer, ServerStartError
+from fbcrawler.api.services import Services
 from fbcrawler.core.config.logs import start_logging, stop_logging
 from fbcrawler.core.config.paths import Paths
+from fbcrawler.desktop.selftest import ConsoleShell, run_selftest
 from fbcrawler.desktop.shell import Shell
 
 log = logging.getLogger(__name__)
@@ -51,7 +53,45 @@ def _parser() -> _Parser:
     parser = _Parser(prog="fbcrawler-desktop", description="Facebook Crawler", add_help=False)
     parser.add_argument("--data")
     parser.add_argument("--port", type=int, default=0)
+    parser.add_argument("--selftest", metavar="REPORT_FILE")
+    parser.add_argument("--browser")
     return parser
+
+
+def frozen() -> bool:
+    """Whether this is the packaged program."""
+    return bool(getattr(sys, "frozen", False))
+
+
+def bundled_web() -> Path | None:
+    """The screen inside the packaged program, or None when running from source."""
+    if not frozen():
+        return None
+    return Path(getattr(sys, "_MEIPASS")) / "web" / "dist"  # noqa: B009
+
+
+def check_data(data: Path) -> None:
+    """Refuse a data folder inside the source folder, or inside the packaged program's folder.
+
+    Raises StartError.
+    """
+    if frozen():
+        program = Path(sys.executable).resolve().parent
+        if data.is_relative_to(program):
+            raise cli.StartError(
+                f"Thư mục dữ liệu {data} nằm trong thư mục của app; khi cập nhật app dữ liệu "
+                "có thể bị xóa. Hãy chọn thư mục khác bằng --data."
+            )
+        return
+    cli.check_data_folder(data, cli.repo_root())
+
+
+def open_packaged(paths: Paths) -> tuple[Services, Path]:
+    """Open the data with the screen that ships inside the program; never calls npm."""
+    web = bundled_web()
+    if web is None or not (web / "index.html").is_file():
+        raise cli.StartError("Bản app này thiếu giao diện; hãy cài lại app từ bản build mới.")
+    return cli.open_app(paths, None, web)
 
 
 def _already_running(data: Path) -> str:
@@ -69,9 +109,8 @@ def run(argv: Sequence[str], shell: Shell) -> int:
         shell.message(f"Tham số không hợp lệ: {error}")
         return 1
     data = cli.data_folder(args.data)
-    root = cli.repo_root()
     try:
-        cli.check_data_folder(data, root)
+        check_data(data)
     except cli.StartError as error:
         shell.message(str(error))
         return 1
@@ -86,14 +125,36 @@ def run(argv: Sequence[str], shell: Shell) -> int:
         shell.message(_already_running(data))
         return 1
     try:
-        return _run(paths, root, args.port, shell)
+        if args.selftest:
+            return _selftest(paths, args, shell)
+        return _run(paths, args.port, shell)
     finally:
         lock.release()
 
 
-def _run(paths: Paths, root: Path | None, port: int, shell: Shell) -> int:
+def _open(paths: Paths) -> tuple[Services, Path]:
+    return open_packaged(paths) if frozen() else cli.open_app(paths, cli.repo_root())
+
+
+def _selftest(paths: Paths, args: argparse.Namespace, shell: Shell) -> int:
+    """Run the self-test; it opens its own services, so only the screen is looked up here."""
+    web = bundled_web() or (cli.repo_root() or Path()) / "web" / "dist"
+    window: Callable[[str], None] | None = None
+    if sys.platform == "win32":
+        from fbcrawler.desktop import windows
+
+        window = windows.check_window
+
     try:
-        services, web_dir = cli.open_app(paths, root)
+        return run_selftest(Path(args.selftest), paths, web, args.browser, window)
+    except OSError as failure:
+        shell.message(f"Không ghi được file báo cáo ({type(failure).__name__}).")
+        return 1
+
+
+def _run(paths: Paths, port: int, shell: Shell) -> int:
+    try:
+        services, web_dir = _open(paths)
     except cli.StartError as error:
         shell.message(str(error))
         return 1
@@ -149,6 +210,8 @@ def main() -> int:
             log.error("App failed: %s", type(failure).__name__)
             shell.message(f"App gặp lỗi không mong đợi ({type(failure).__name__}) nên phải dừng.")
             return 1
+    if "--selftest" in sys.argv[1:]:
+        return run(sys.argv[1:], ConsoleShell())
     say(
         "fbcrawler-desktop chỉ chạy trên Windows. Trên hệ điều hành này hãy dùng lệnh "
         "fbcrawler-app.",

@@ -9,6 +9,7 @@ from __future__ import annotations
 import ctypes
 import logging
 import sys
+import threading
 import webbrowser
 import winreg
 from collections.abc import Callable
@@ -119,3 +120,21 @@ class WindowsShell:
 
     def open_browser(self, url: str) -> None:
         webbrowser.open(url)
+
+
+def check_window(url: str, timeout: float = 60) -> None:
+    """Open the app window at `url`, wait for the page to load, close it.
+
+    Raises TimeoutError when the page does not load within `timeout` seconds.
+    """
+    loaded = threading.Event()
+    window = webview.create_window(TITLE, url, width=WIDTH, height=HEIGHT, min_size=MIN_SIZE)
+    window.events.loaded += loaded.set
+
+    def watch() -> None:
+        loaded.wait(timeout)
+        window.destroy()
+
+    webview.start(watch, gui="edgechromium", private_mode=True)
+    if not loaded.is_set():
+        raise TimeoutError
