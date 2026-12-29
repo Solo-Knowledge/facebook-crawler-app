@@ -1,10 +1,30 @@
 name: CI
 
+# Only changes that can alter the checks start a run: documentation alone does not.
+# Keep both lists the same, and add new code folders to them.
 on:
   pull_request:
     branches: [main]
+    paths:
+      - src/**
+      - tests/**
+      - scripts/**
+      - packaging/**
+      - pyproject.toml
+      - uv.lock
+      - .python-version
+      - .github/workflows/ci.yml
   push:
     branches: [main]
+    paths:
+      - src/**
+      - tests/**
+      - scripts/**
+      - packaging/**
+      - pyproject.toml
+      - uv.lock
+      - .python-version
+      - .github/workflows/ci.yml
 
 permissions:
   contents: read
