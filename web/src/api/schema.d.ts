@@ -317,6 +317,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/sessions/import-cookies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Import Cookies */
+        post: operations["import_cookies_api_sessions_import_cookies_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/sessions/login": {
         parameters: {
             query?: never;
@@ -515,6 +532,13 @@ export interface components {
             /** Profile Id */
             profile_id?: string | null;
         };
+        /** CookieFile */
+        CookieFile: {
+            /** Content */
+            content: string;
+            /** Name */
+            name: string;
+        };
         /** EnabledBody */
         EnabledBody: {
             /** Enabled */
@@ -558,6 +582,20 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /** ImportCookiesBody */
+        ImportCookiesBody: {
+            /** Files */
+            files: components["schemas"]["CookieFile"][];
+        };
+        /** ImportedOut */
+        ImportedOut: {
+            /** File */
+            file: string;
+            /** Message */
+            message: string;
+            /** Ok */
+            ok: boolean;
+        };
         /** JoinedGroup */
         JoinedGroup: {
             /** External Id */
@@ -597,6 +635,8 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** Imports */
+            imports?: components["schemas"]["ImportedOut"][] | null;
             /** Joined */
             joined?: components["schemas"]["JoinedGroup"][] | null;
             /** Kind */
@@ -1500,6 +1540,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SessionOut"][];
+                };
+            };
+        };
+    };
+    import_cookies_api_sessions_import_cookies_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImportCookiesBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Operation"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

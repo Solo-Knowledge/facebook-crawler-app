@@ -40,6 +40,12 @@ class JoinedGroup(BaseModel):
     url: str = ""
 
 
+class ImportedOut(BaseModel):
+    file: str
+    ok: bool
+    message: str
+
+
 class Operation(BaseModel):
     id: UUID
     kind: str
@@ -48,6 +54,7 @@ class Operation(BaseModel):
     message: str
     joined: list[JoinedGroup] | None = None
     complete: bool | None = None
+    imports: list[ImportedOut] | None = None
 
 
 # -- sessions -----------------------------------------------------------------------------
@@ -68,6 +75,15 @@ class SessionOut(BaseModel):
     group_count: int
     paused: bool
     busy: bool
+
+
+class CookieFile(BaseModel):
+    name: str = Field(max_length=500)
+    content: str = Field(max_length=1_000_000)
+
+
+class ImportCookiesBody(BaseModel):
+    files: list[CookieFile] = Field(min_length=1, max_length=50)
 
 
 class LoginBody(BaseModel):

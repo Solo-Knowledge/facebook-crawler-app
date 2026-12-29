@@ -245,6 +245,26 @@
         "title": "ConfigBody",
         "type": "object"
       },
+      "CookieFile": {
+        "properties": {
+          "content": {
+            "maxLength": 1000000,
+            "title": "Content",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 500,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "content"
+        ],
+        "title": "CookieFile",
+        "type": "object"
+      },
       "EnabledBody": {
         "properties": {
           "enabled": {
@@ -398,6 +418,47 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "ImportCookiesBody": {
+        "properties": {
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/CookieFile"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Files",
+            "type": "array"
+          }
+        },
+        "required": [
+          "files"
+        ],
+        "title": "ImportCookiesBody",
+        "type": "object"
+      },
+      "ImportedOut": {
+        "properties": {
+          "file": {
+            "title": "File",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "file",
+          "ok",
+          "message"
+        ],
+        "title": "ImportedOut",
+        "type": "object"
+      },
       "JoinedGroup": {
         "properties": {
           "external_id": {
@@ -500,6 +561,20 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "imports": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ImportedOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Imports"
           },
           "joined": {
             "anyOf": [
@@ -2003,6 +2078,44 @@
           }
         },
         "summary": "List Sessions"
+      }
+    },
+    "/api/sessions/import-cookies": {
+      "post": {
+        "operationId": "import_cookies_api_sessions_import_cookies_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportCookiesBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Operation"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Import Cookies"
       }
     },
     "/api/sessions/login": {

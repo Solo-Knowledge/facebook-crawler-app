@@ -47,3 +47,23 @@ def test_cookie_expiring_exactly_now_is_not_imported(tmp_path: Path) -> None:
     assert [
         cookie["name"] for cookie in read_netscape(path, datetime(2026, 10, 24, tzinfo=UTC))
     ] == ["c_user"]
+
+
+def test_facebook_cookies_keep_only_facebook_and_give_session_cookies_an_expiry() -> None:
+    from fbcrawler.core.adapters.browser.cookies import facebook_cookies, parse_netscape
+
+    now = datetime(2026, 10, 24, tzinfo=UTC)
+    lines = [
+        f"{domain}\tTRUE\t/\tTRUE\t{expiry}\t{name}\tv"
+        for domain, expiry, name in [
+            (".facebook.com", "0", "c_user"),
+            ("m.facebook.com", "2000000000", "xs"),
+            ("facebook.com.evil.test", "0", "a"),
+            (".notfacebook.com", "0", "b"),
+            ("evilfacebook.com", "0", "c"),
+        ]
+    ]
+    kept = facebook_cookies(parse_netscape("\n".join(lines), now), now)
+    assert [c["name"] for c in kept] == ["c_user", "xs"]
+    assert kept[0]["expires"] == now.timestamp() + 365 * 86400
+    assert kept[1]["expires"] == 2000000000

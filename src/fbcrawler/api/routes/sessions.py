@@ -10,6 +10,8 @@ from fbcrawler.api.operations import OperationBusyError, Outcome, Work
 from fbcrawler.api.routes.deps import Svc, require_browser, require_session
 from fbcrawler.api.schemas import (
     ApiError,
+    ImportCookiesBody,
+    ImportedOut,
     JoinedGroup,
     LoginBody,
     Operation,
@@ -24,6 +26,7 @@ from fbcrawler.core.adapters.browser.profile_lock import SessionBusyError
 router = APIRouter()
 
 NEW_LOGIN = "new-login"
+COOKIE_IMPORT = "cookie-import"
 _CHECK_MESSAGES = {
     "READY": "Session còn dùng được",
     "LOGIN_REQUIRED": "Session cần đăng nhập lại",
@@ -83,6 +86,26 @@ async def login(body: LoginBody, services: Svc) -> Operation:
         return Outcome(status, outcome.message)
 
     return _start(services, "login", key, body.session_id, work)
+
+
+@router.post("/sessions/import-cookies", response_model=Operation)
+async def import_cookies(body: ImportCookiesBody, services: Svc) -> Operation:
+    require_browser(services)
+    files = [(f.name, f.content) for f in body.files]
+
+    async def work() -> Outcome:
+        results: list[ImportedOut] = []
+        # One file after another: each opens a browser on its own folder.
+        while files:
+            name, content = files.pop(0)
+            outcome = await services.sessions.import_cookies(content)
+            results.append(ImportedOut(file=name, ok=outcome.ok, message=outcome.message))
+        worked = sum(1 for r in results if r.ok)
+        status = OperationStatus.DONE if worked else OperationStatus.FAILED
+        message = f"Đã nhập {worked}/{len(results)} file"
+        return Outcome(status, message, imports=results)
+
+    return _start(services, "cookie-import", COOKIE_IMPORT, None, work)
 
 
 @router.post("/sessions/{session_id}/check", response_model=Operation)

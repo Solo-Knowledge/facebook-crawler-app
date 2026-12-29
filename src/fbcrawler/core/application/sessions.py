@@ -9,8 +9,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 from uuid import UUID, uuid4
 
-from playwright.async_api import BrowserContext
+from playwright.async_api import BrowserContext, Error
 
+from fbcrawler.core.adapters.browser.cookies import facebook_cookies, parse_netscape
 from fbcrawler.core.adapters.browser.facebook.groups import scan_joined_groups
 from fbcrawler.core.adapters.browser.login import interactive_login
 from fbcrawler.core.adapters.browser.runtime import BrowserRuntime
@@ -23,6 +24,11 @@ from fbcrawler.core.domain.groups import GroupInfo, ScanEvidence
 from fbcrawler.core.domain.profiles import Profile, SessionCheck
 
 MAX_SCROLLS = 100
+_NOT_LOADED = "Không tải được Facebook; chưa lưu gì"
+_IMPORT_REFUSED = {
+    "LOGIN_REQUIRED": "Cookie đã hết hạn hoặc bị từ chối",
+    "CHALLENGED": "Facebook yêu cầu xác minh tài khoản",
+}
 
 
 class SessionNotFoundError(LookupError):
@@ -34,6 +40,13 @@ class LoginOutcome:
     status: str  # READY | CLOSED_BY_USER | TIMED_OUT
     session_id: UUID | None
     message: str
+
+
+@dataclass(frozen=True)
+class ImportOutcome:
+    ok: bool
+    session_id: UUID | None
+    message: str  # never holds anything read from the file
 
 
 @dataclass(frozen=True)
@@ -126,15 +139,7 @@ class SessionService:
         has closed. Logging in again to a session uses that session's own folder.
         """
         if session_id is None:
-            temp_id = uuid4()
-            profile = Profile(
-                id=temp_id,
-                name="new",
-                account_id=None,
-                session_status="UNKNOWN",
-                relative_path=f"../{self._paths.staging.name}/{temp_id}",
-            )
-            opened = self._paths.staging / str(temp_id)
+            profile, opened = self._staging_profile()
         else:
             profile = self.profile(session_id)
             opened = self._paths.profiles / profile.relative_path
@@ -158,6 +163,44 @@ class SessionService:
             status = "TIMED_OUT" if result.status == "TIMED_OUT" else "CLOSED_BY_USER"
             return LoginOutcome(status, None, message)
         return await self._signed_in(session_id, opened, result.account_id)
+
+    async def import_cookies(self, text: str) -> ImportOutcome:
+        """Make a session from the text of a cookies file, only when Facebook accepts it.
+
+        The cookies go into a staging folder; an account that is already known is touched
+        only when the check says READY. The text is never logged or put in a message.
+        """
+        now = datetime.now(UTC)
+        try:
+            cookies = facebook_cookies(parse_netscape(text, now), now)
+        except ValueError:
+            cookies = []
+        if not {"c_user", "xs"} <= {c["name"] for c in cookies}:
+            return ImportOutcome(False, None, "File không có cookie Facebook dùng được")
+
+        profile, staged = self._staging_profile()
+        try:
+            ref = await self._runtime.open(profile, headed=False)
+            try:
+                context = self._runtime.get_context(ref)
+                try:
+                    await context.add_cookies(cookies)  # type: ignore[arg-type]
+                except Error:
+                    return ImportOutcome(False, None, "File không có cookie Facebook dùng được")
+                result = await check_session(context)
+            finally:
+                await self._runtime.close(ref)
+            if result.status != "READY" or result.account_id is None:
+                return ImportOutcome(False, None, _IMPORT_REFUSED.get(result.status, _NOT_LOADED))
+            known = any(s.account_id == result.account_id for s in self._store.list())
+            outcome = await self._signed_in(None, staged, result.account_id)
+            verb = "Đã cập nhật" if known else "Đã nhập"
+            stored = self._store.get(outcome.session_id) if outcome.session_id else None
+            if stored is None:
+                return ImportOutcome(False, None, _NOT_LOADED)
+            return ImportOutcome(True, stored.id, f"{verb} {stored.name}")
+        finally:
+            shutil.rmtree(staged, ignore_errors=True)
 
     async def check(self, session_id: UUID) -> SessionCheck:
         """Open the session headless and ask Facebook; network trouble changes nothing."""
@@ -199,6 +242,18 @@ class SessionService:
         self._store.delete(session_id)  # raises SessionBusyError and keeps the folder
         await self._targets.unassign_session(session_id)
         await self._accounts.sync(self._store.list())
+
+    def _staging_profile(self) -> tuple[Profile, Path]:
+        """A profile for a folder that becomes a session only after the browser closed."""
+        temp_id = uuid4()
+        profile = Profile(
+            id=temp_id,
+            name="new",
+            account_id=None,
+            session_status="UNKNOWN",
+            relative_path=f"../{self._paths.staging.name}/{temp_id}",
+        )
+        return profile, self._paths.staging / str(temp_id)
 
     async def _signed_in(
         self, session_id: UUID | None, folder: Path, account_id: str

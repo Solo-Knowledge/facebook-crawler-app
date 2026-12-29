@@ -665,3 +665,63 @@ async def test_disabling_or_pausing_takes_waiting_groups_out_but_keeps_the_runni
     assert queue["current"]["target_id"] == str(running)
     assert queue["waiting"] == []
     await env.client.post("/api/queue/stop", json={"all": True})
+
+
+# -- importing cookies ------------------------------------------------------------------------
+
+LEAK = "synthetic-secret-cookie-value"
+
+
+async def test_import_cookies_reports_every_file_and_leaks_no_content(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from fbcrawler.core.application.sessions import ImportOutcome
+
+    async def fake_import(text: str) -> ImportOutcome:
+        if "bad" in text:
+            return ImportOutcome(False, None, "File không có cookie Facebook dùng được")
+        return ImportOutcome(True, uuid4(), "Đã nhập session-01")
+
+    monkeypatch.setattr(env.services.sessions, "import_cookies", fake_import)
+    files = [
+        {"name": n, "content": f"{c} {LEAK}"} for n, c in (("a", "ok"), ("b", "bad"), ("c", "ok"))
+    ]
+    started = await env.client.post("/api/sessions/import-cookies", json={"files": files})
+    assert started.status_code == 200
+    assert started.json()["kind"] == "cookie-import"
+    done = await wait_for(env, started.json()["id"])
+    assert done["status"] == "DONE"
+    assert [(i["file"], i["ok"]) for i in done["imports"]] == [  # type: ignore[attr-defined]
+        ("a", True),
+        ("b", False),
+        ("c", True),
+    ]
+    assert LEAK not in str(done)
+    assert LEAK not in started.text
+
+
+async def test_import_cookies_fails_when_no_file_worked(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from fbcrawler.core.application.sessions import ImportOutcome
+
+    async def refuse(text: str) -> ImportOutcome:
+        return ImportOutcome(False, None, "Cookie đã hết hạn hoặc bị từ chối")
+
+    monkeypatch.setattr(env.services.sessions, "import_cookies", refuse)
+    started = await env.client.post(
+        "/api/sessions/import-cookies", json={"files": [{"name": "a", "content": "x"}]}
+    )
+    done = await wait_for(env, started.json()["id"])
+    assert done["status"] == "FAILED"
+
+
+async def test_import_cookies_limits_and_browser(env: Env) -> None:
+    url = "/api/sessions/import-cookies"
+    one = {"name": "a", "content": LEAK}
+    for files in ([], [one] * 51, [{"name": "a", "content": "x" * 1_000_001}]):
+        response = await env.client.post(url, json={"files": files})
+        assert_error(response, 422, "VALIDATION_ERROR")
+        assert LEAK not in response.text
+    env.set_browser(None)
+    assert_error(await env.client.post(url, json={"files": [one]}), 409, "BROWSER_NOT_SET")

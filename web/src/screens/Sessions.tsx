@@ -14,7 +14,7 @@ import { Table } from "../components/Table";
 import { Tag } from "../components/Tag";
 import { SESSION_STATUS, formatTime } from "../format";
 import { AddGroups } from "./dialogs/AddGroups";
-import { CookieImport } from "./pending/CookieImport";
+import { CookieImport } from "./dialogs/CookieImport";
 
 const RUNNING_TEXT: Record<string, string> = {
   login: "Cửa sổ trình duyệt đã mở, hãy đăng nhập ở đó",
