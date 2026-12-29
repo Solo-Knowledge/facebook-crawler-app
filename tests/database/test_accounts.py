@@ -5,8 +5,11 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from uuid import uuid4
 
+from sqlalchemy import select
+
 from fbcrawler.core.adapters.database.accounts import AccountRepository, SessionStatus
 from fbcrawler.core.adapters.database.engine import SessionFactory
+from fbcrawler.core.adapters.database.models import ProfileAccountModel
 from fbcrawler.core.adapters.session_store import StoredSession
 
 
@@ -47,3 +50,13 @@ async def test_devices_do_not_share_statuses(database: SessionFactory) -> None:
     await AccountRepository(database, "one").sync([a])
     await AccountRepository(database, "two").sync([])
     assert set(await AccountRepository(database, "one").statuses()) == {a.id}
+
+
+async def test_sync_removes_accounts_nobody_uses(database: SessionFactory) -> None:
+    repo = AccountRepository(database, "dev")
+    a, b = stored("1"), stored("2")
+    await repo.sync([a, b])
+    await repo.sync([b])
+    with database() as session:
+        accounts = session.scalars(select(ProfileAccountModel.facebook_account_id)).all()
+    assert list(accounts) == ["2"]

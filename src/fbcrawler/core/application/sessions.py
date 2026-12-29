@@ -131,8 +131,12 @@ class SessionService:
         ref = await self._runtime.open(profile, headed=self._headed_login)
         try:
             result = await interactive_login(self._runtime.get_context(ref))
-        finally:
+        except BaseException:
             await self._runtime.close(ref)
+            if session_id is None:
+                shutil.rmtree(opened, ignore_errors=True)
+            raise
+        await self._runtime.close(ref)
 
         if result.status != "READY" or result.account_id is None:
             if session_id is None:

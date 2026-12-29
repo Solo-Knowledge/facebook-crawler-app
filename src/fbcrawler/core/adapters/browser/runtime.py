@@ -20,6 +20,7 @@ from fbcrawler.core.adapters.browser.installed import (
     browser_version,
     supported_version,
 )
+from fbcrawler.core.adapters.browser.process import kill_browsers
 from fbcrawler.core.adapters.browser.profile_lock import ProfileLock
 from fbcrawler.core.config.paths import Paths
 from fbcrawler.core.domain.crawl import CrawlConfig, ScanOutcome
@@ -45,7 +46,7 @@ async def _uninterrupted[T](
         raise
 
 
-# A browser that does not close in this time is hung; its driver is then stopped.
+# A browser that does not close in this time is hung and its processes are killed.
 CLOSE_TIMEOUT_SECONDS = 15.0
 
 
@@ -53,6 +54,7 @@ CLOSE_TIMEOUT_SECONDS = 15.0
 class _Session:
     context: BrowserContext
     lock: ProfileLock
+    profile_dir: Path
 
 
 class BrowserRuntime:
@@ -84,7 +86,9 @@ class BrowserRuntime:
         try:
             async with self._guard:
                 context = await self._launch(profile, headed)
-                self._sessions[profile.id] = _Session(context, lock)
+                self._sessions[profile.id] = _Session(
+                    context, lock, self._paths.profiles / profile.relative_path
+                )
         except BaseException:
             lock.release()
             raise
@@ -188,9 +192,16 @@ class BrowserRuntime:
                 return
             try:
                 # A crashed or user-closed browser has nothing left to close.
-                with contextlib.suppress(Exception):
+                hung = False
+                try:
                     await asyncio.wait_for(session.context.close(), self._close_timeout)
-                # Stopping the driver kills a hung browser, but only when it is the last one.
+                except TimeoutError:
+                    hung = True
+                except Exception:  # noqa: BLE001
+                    hung = False
+                if hung:
+                    # End this profile's processes so nothing keeps its folder.
+                    await asyncio.to_thread(kill_browsers, session.profile_dir)
                 await self._stop_idle_driver()
             finally:
                 session.lock.release()

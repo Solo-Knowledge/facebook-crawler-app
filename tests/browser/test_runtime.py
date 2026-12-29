@@ -12,6 +12,7 @@ import pytest
 from playwright.async_api import BrowserType
 
 from fbcrawler.core.adapters.browser import runtime as runtime_module
+from fbcrawler.core.adapters.browser.process import kill_browsers
 from fbcrawler.core.adapters.browser.profile_lock import ProfileLock, SessionBusyError
 from fbcrawler.core.adapters.browser.runtime import BrowserRuntime
 from fbcrawler.core.config.paths import Paths
@@ -219,6 +220,31 @@ async def test_hung_browser_close_does_not_block_reuse(
     monkeypatch.undo()
     again = await runtime.open(profile)
     await runtime.close(again)
+
+
+async def test_hung_close_kills_only_that_profile_while_another_is_open(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runtime = BrowserRuntime(Paths.create(tmp_path), close_timeout=0.3)
+    hung, healthy = make_profile("hung"), make_profile("healthy")
+    hung_ref = await runtime.open(hung)
+    healthy_ref = await runtime.open(healthy)
+    hung_context = runtime.get_context(hung_ref)
+
+    async def hang() -> None:
+        await asyncio.sleep(3600)
+
+    monkeypatch.setattr(hung_context, "close", hang)
+    await asyncio.wait_for(runtime.close(hung_ref), timeout=10)
+    monkeypatch.undo()
+
+    # The hung browser is really gone, the other one still answers.
+    assert kill_browsers(tmp_path / "profiles" / hung.relative_path) == 0
+    page = await runtime.get_context(healthy_ref).new_page()
+    assert await page.evaluate("1 + 1") == 2
+    again = await runtime.open(hung)
+    await runtime.close(again)
+    await runtime.close(healthy_ref)
 
 
 def test_unknown_ref_is_a_clear_error(tmp_path: Path) -> None:

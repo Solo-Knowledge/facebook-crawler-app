@@ -108,6 +108,12 @@ class AccountRepository:
                 )
             )
             session.flush()
+        # Accounts no device profile points to any more.
+        used = select(WorkerProfileModel.account_id)
+        for orphan in session.scalars(
+            select(ProfileAccountModel).where(ProfileAccountModel.id.not_in(used))
+        ):
+            session.delete(orphan)
 
     def _set(
         self, session: Session, session_id: UUID, status: str, checked_at: datetime | None

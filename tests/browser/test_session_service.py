@@ -353,3 +353,16 @@ async def test_unknown_session_is_a_lookup_error(env: Env) -> None:
         await env.service.check(unknown)
     with pytest.raises(LookupError):
         await env.service.login(unknown)
+
+
+async def test_failed_login_removes_the_new_folder(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def broken(context: BrowserContext, *args: object, **kwargs: object) -> LoginResult:
+        raise RuntimeError("boom")
+
+    use_login(monkeypatch, broken)
+    with pytest.raises(RuntimeError):
+        await env.service.login()
+    assert list(env.paths.staging.iterdir()) == []
+    assert await env.service.list() == []
