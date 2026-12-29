@@ -10,7 +10,7 @@ Thời gian: khoảng nửa giờ thao tác, sau đó server tự chạy hơn m�
 - **Một tài khoản Windows riêng cho crawl**, có mật khẩu (không để trống), thuộc nhóm Administrators trong lúc thử. Trong đợt thử không đổi và không đặt lại mật khẩu này.
 - **Một tài khoản Facebook chấp nhận được rủi ro bị yêu cầu xác minh.** Đừng dùng tài khoản chính hay tài khoản quản trị nhóm quan trọng.
 - Từ 1 đến 3 nhóm mà tài khoản Facebook đó đã tham gia. Chọn nhóm mà **các bài gần đây có bình luận**: một lượt chỉ được tính là tốt khi ở mỗi nhóm đọc được bình luận của ít nhất một bài.
-- Tệp `fbcrawler-probe-windows.zip`, tải từ trang GitHub của dự án: tab **Actions** → **Probe** → lượt chạy thành công mới nhất → mục **Artifacts**. GitHub giữ tệp 14 ngày. Muốn build mới thì bấm **Run workflow** trên trang đó.
+- Tệp `fbcrawler-probe-windows.zip`, tải từ trang GitHub của dự án: tab **Actions** → **Probe** → lượt chạy thành công mới nhất → mục **Artifacts**. GitHub chỉ giữ tệp vài ngày (hiện repo giới hạn 3 ngày), nên hãy tải về ngay. Muốn build mới thì bấm **Run workflow** trên trang đó.
 
 Đăng nhập vào server (qua Remote Desktop cũng được) **bằng tài khoản crawl** và làm mọi bước bên dưới bằng tài khoản đó.
 

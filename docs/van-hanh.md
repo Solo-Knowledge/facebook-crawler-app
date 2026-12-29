@@ -3,7 +3,7 @@
 | Workflow | Khi nào chạy | Làm gì |
 | --- | --- | --- |
 | `CI` | PR vào `main`, push vào `main` | Kiểm tra định dạng và kiểu; test trên Linux và Windows |
-| `Probe` | Chạy tay; PR đụng `packaging/`, `scripts/build_probe.py`, `src/fbcrawler/`, `pyproject.toml`, `uv.lock` hoặc chính workflow | Build bản thử cho Windows, chạy `selftest` từ một thư mục khác, lưu artifact `fbcrawler-probe-windows` 14 ngày |
+| `Probe` | Chạy tay; PR đụng `packaging/`, `scripts/build_probe.py`, `src/fbcrawler/`, `pyproject.toml`, `uv.lock` hoặc chính workflow | Build bản thử cho Windows, chạy `selftest` từ một thư mục khác, lưu artifact `fbcrawler-probe-windows` 14 ngày (hiện cài đặt của repo giới hạn còn 3 ngày) |
 | `Execute plan` | Chạy tay | Cho Claude thực thi một plan trên GitHub rồi mở PR, qua [plan-runner](https://github.com/Solo-Knowledge/plan-runner) |
 
 `CI` và `Probe` không cần secret. Cách dùng artifact của `Probe`: [hướng dẫn thử nghiệm chạy ngầm](thu-nghiem-chay-ngam.md).
