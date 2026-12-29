@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import re
 
 # Redact password in URI schemes like postgresql://user:password@host/db
@@ -57,3 +58,20 @@ def redact(value: str) -> str:
         return "***"
 
     return result
+
+
+class RedactionFilter(logging.Filter):
+    """Mask secrets in every record a handler writes, and keep only the kind of an error."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        message = record.getMessage()
+        masked = redact(message)
+        # A one-word message is a message, not a lone secret.
+        record.msg = message if masked == "***" and message != "***" else masked
+        record.args = None
+        if record.exc_info is not None and record.exc_info[0] is not None:
+            # A traceback quotes values; the kind of the error is enough.
+            record.msg = f"{record.msg} ({record.exc_info[0].__name__})"
+            record.exc_info = None
+            record.exc_text = None
+        return True

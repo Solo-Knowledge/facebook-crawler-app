@@ -28,6 +28,7 @@ class PersistResult:
     comments_updated: int
     version_ids: tuple[UUID, ...]
     updated: bool = False
+    change: str = "UNCHANGED"  # NEW, CHANGED or UNCHANGED (post content)
 
 
 @dataclass(frozen=True)

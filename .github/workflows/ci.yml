@@ -10,9 +10,11 @@ on:
       - tests/**
       - scripts/**
       - packaging/**
+      - web/**
       - pyproject.toml
       - uv.lock
       - .python-version
+      - .nvmrc
       - .github/workflows/ci.yml
   push:
     branches: [main]
@@ -21,9 +23,11 @@ on:
       - tests/**
       - scripts/**
       - packaging/**
+      - web/**
       - pyproject.toml
       - uv.lock
       - .python-version
+      - .nvmrc
       - .github/workflows/ci.yml
 
 permissions:
@@ -56,8 +60,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
       - run: uv sync --locked --all-groups
-      - run: uv run --locked pytest tests/unit
+      - run: uv run --locked pytest tests/unit tests/database tests/api
 
   browser:
     strategy:
@@ -72,6 +79,30 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
       - run: uv sync --locked --all-groups
       - run: uv run --locked playwright install ${{ matrix.install }} chromium
-      - run: uv run --locked pytest tests/browser
+      - run: uv run --locked pytest tests/browser tests/ui
+
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: uv sync --locked --all-groups
+      - run: npm ci
+        working-directory: web
+      # The API description and its types are generated files: they must match the code.
+      - run: uv run --locked python scripts/export_openapi.py
+      - run: npm run types
+        working-directory: web
+      - run: git diff --exit-code -- web/openapi.json web/src/api/schema.d.ts
+      - run: npm run build
+        working-directory: web

@@ -2,11 +2,11 @@
 
 | Workflow | Khi nào chạy | Làm gì |
 | --- | --- | --- |
-| `CI` | PR vào `main` hoặc push vào `main`, khi có đụng `src/`, `tests/`, `scripts/`, `packaging/`, `pyproject.toml`, `uv.lock`, `.python-version` hoặc chính workflow | Kiểm tra định dạng và kiểu; test trên Linux và Windows |
+| `CI` | PR vào `main` hoặc push vào `main`, khi có đụng `src/`, `tests/`, `scripts/`, `packaging/`, `web/`, `pyproject.toml`, `uv.lock`, `.python-version`, `.nvmrc` hoặc chính workflow | Job `quality`: định dạng và kiểu. Job `unit`: `tests/unit`, `tests/database`, `tests/api` trên Linux và Windows. Job `browser`: `tests/browser` và `tests/ui` trên Linux và Windows (cần Node.js theo `.nvmrc`). Job `web`: dựng lại `openapi.json` và `schema.d.ts` rồi so với bản đã commit, sau đó build giao diện |
 | `Probe` | Chạy tay; PR đụng `packaging/`, `scripts/build_probe.py`, `src/fbcrawler/`, `pyproject.toml`, `uv.lock` hoặc chính workflow | Build bản thử cho Windows, chạy `selftest` từ một thư mục khác, lưu artifact `fbcrawler-probe-windows` 14 ngày (hiện cài đặt của repo giới hạn còn 3 ngày) |
 | `Execute plan` | Chạy tay | Cho Claude thực thi một plan trên GitHub rồi mở PR, qua [plan-runner](https://github.com/Solo-Knowledge/plan-runner) |
 
-Chỉ sửa tài liệu thì `CI` và `Probe` không chạy. Khi thêm thư mục mã nguồn mới, nhớ thêm vào `paths` của `ci.yml` (cả hai danh sách). Nếu sau này đặt `CI` làm check bắt buộc cho `main`, PR chỉ sửa tài liệu sẽ bị kẹt ở trạng thái chờ; khi đó cần đổi cách lọc.
+Chỉ sửa tài liệu thì `CI` và `Probe` không chạy. Khi thêm thư mục mã nguồn mới, nhớ thêm vào `paths` của `ci.yml` (cả hai danh sách, phải giống nhau). Nếu sau này đặt `CI` làm check bắt buộc cho `main`, PR chỉ sửa tài liệu sẽ bị kẹt ở trạng thái chờ; khi đó cần đổi cách lọc.
 
 `CI` và `Probe` không cần secret. Cách dùng artifact của `Probe`: [hướng dẫn thử nghiệm chạy ngầm](thu-nghiem-chay-ngam.md).
 

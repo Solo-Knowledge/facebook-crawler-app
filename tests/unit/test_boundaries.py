@@ -35,3 +35,15 @@ def test_imported_modules_sees_nested_imports(tmp_path: Path) -> None:
     source = tmp_path / "m.py"
     source.write_text("def f():\n    import playwright.async_api\n", encoding="utf-8")
     assert imported_modules(source) == {"playwright.async_api"}
+
+
+def test_core_never_imports_the_api() -> None:
+    core = DOMAIN.parent
+    files = list(core.rglob("*.py"))
+    assert files
+    for path in files:
+        for module in imported_modules(path):
+            assert not module.startswith("fbcrawler.api"), f"{path.name}: {module}"
+            assert module.split(".")[0] not in ("fastapi", "uvicorn", "starlette"), (
+                f"{path.name}: {module}"
+            )

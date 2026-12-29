@@ -2,11 +2,14 @@
 # Runs before the work branch is checked out, so dependencies come from the dispatching ref;
 # Claude re-runs uv sync itself if the plan changes pyproject.toml.
 name: Plan runner setup
-description: Python dependencies and Chromium for facebook-crawler-app plan runs
+description: Python dependencies, Node.js and Chromium for facebook-crawler-app plan runs
 runs:
   using: composite
   steps:
     - uses: astral-sh/setup-uv@v5
+    - uses: actions/setup-node@v4
+      with:
+        node-version-file: .nvmrc
     - shell: bash
       run: uv sync --locked --all-groups
     - shell: bash
