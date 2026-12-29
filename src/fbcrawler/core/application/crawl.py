@@ -341,10 +341,12 @@ class GroupCrawler:
             # Some posts were never read, so the step cannot be complete.
             readable = any(item != "FAILED" for item in outcomes)
             result = RunResult.PARTIAL if readable else RunResult.FAILED
-        assert result is not None or timed_out
-        result = result or RunResult.FAILED
+        if result is None:
+            result = RunResult.FAILED  # nothing was read before the time ran out
         if timed_out:
             reason = "STEP_TIMEOUT"
+        elif lost:
+            reason = reasons[-1]  # the session that ended is what the person must act on
         else:
             reason = next(
                 (r for o, r in zip(outcomes, reasons, strict=True) if o != "COMPLETE"),
@@ -405,10 +407,18 @@ class GroupCrawler:
         """Close the browser; one that hangs is killed so that the session is free."""
         closing = asyncio.ensure_future(self._runtime.close(ref))
         done, _ = await asyncio.wait({closing}, timeout=self._close_seconds)
-        if not done and profile_dir is not None:
-            await asyncio.to_thread(kill_browsers, profile_dir)
-        await asyncio.wait({closing})
-        if not closing.cancelled() and closing.exception() is not None:
+        if not done:
+            if profile_dir is not None:
+                try:
+                    await asyncio.to_thread(kill_browsers, profile_dir)
+                except Exception as error:  # noqa: BLE001
+                    log.warning("Browser kill failed: %s", type(error).__name__)
+            # The wait is bounded too: a close that never ends must not keep the run open.
+            done, _ = await asyncio.wait({closing}, timeout=max(self._close_seconds, 1))
+        if not done:
+            log.warning("Browser close did not end")
+            closing.cancel()
+        elif not closing.cancelled() and closing.exception() is not None:
             log.warning("Browser close failed: %s", type(closing.exception()).__name__)
 
 

@@ -21,6 +21,7 @@ from fbcrawler.core.adapters.database.content import ContentRepository
 from fbcrawler.core.adapters.database.models import Comment, Post
 from fbcrawler.core.adapters.database.runs import RunRepository, RunView, StepView
 from fbcrawler.core.adapters.database.targets import Target
+from fbcrawler.core.application import crawl as crawl_module
 from fbcrawler.core.application.crawl import CrawlProgress, GroupCrawler
 from fbcrawler.core.config.settings import CrawlLimits
 from fbcrawler.core.domain.groups import GroupInfo
@@ -359,6 +360,37 @@ async def test_browser_that_never_closes_is_killed(
     assert view is not None and view.finished_at is not None
     assert step(view, "DISCOVER").result is RunResult.FIRST
     assert_profile_free(world)
+
+
+@pytest.mark.parametrize("kill_fails", [False, True])
+async def test_close_that_cannot_be_ended_still_finishes_the_run(
+    world: World, monkeypatch: pytest.MonkeyPatch, kill_fails: bool
+) -> None:
+    async def never_closes(self: BrowserRuntime, ref: BrowserRef) -> None:
+        await asyncio.Event().wait()
+
+    def kill(profile_dir: Path) -> int:
+        if kill_fails:
+            raise OSError("bí mật")
+        return 0
+
+    monkeypatch.setattr(BrowserRuntime, "close", never_closes)
+    monkeypatch.setattr(crawl_module, "kill_browsers", kill)
+    crawler = GroupCrawler(
+        world.env.runtime,
+        world.env.service,
+        world.env.targets,
+        world.content,
+        world.runs,
+        end_wait_ms=300,
+        close_seconds=0.3,
+    )
+    run_id = await asyncio.wait_for(
+        crawler.crawl(world.target.id, LIMITS, False, lambda *_: None), timeout=20
+    )
+    view = await world.runs.get(run_id)
+    assert view is not None and view.finished_at is not None
+    assert step(view, "DISCOVER").result is RunResult.FIRST
 
 
 async def test_errors_carry_no_page_content(
