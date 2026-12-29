@@ -72,7 +72,7 @@ web/      giao diện React, build thành file tĩnh
 - **App và worker không gọi thẳng nhau.** Mọi yêu cầu (chạy, dừng, tạm dừng) đi qua database.
 - **Giao diện không chứa nghiệp vụ.** Kiểu dữ liệu TypeScript sinh từ mô tả API.
 - Giữ cách phân lớp của CLI: `domain`, `application`, `adapters`. `domain` không phụ thuộc thư viện ngoài.
-- Server không cần cài Python, Node.js hay CLI.
+- Server không cần cài Python, Node.js hay CLI, nhưng cần có một trình duyệt họ Chromium (mục 6).
 
 ### Phần lấy từ CLI
 
@@ -116,8 +116,19 @@ web/      giao diện React, build thành file tĩnh
 - **Khóa:** một session chỉ được mở bởi một tiến trình, bằng khóa file của hệ điều hành để tự nhả khi tiến trình chết. Nếu worker đang dùng, app cho chọn chờ hoặc dừng việc đang chạy.
 - **Xóa:** xóa thư mục trình duyệt trên máy, giữ dữ liệu đã thu thập.
 - Cookie không bao giờ ghi vào database hay log.
-- Luôn dùng cùng một bản Chromium đi kèm app cho cả đăng nhập và chạy ngầm. Khác với CLI, vốn ưu tiên Chrome hoặc Edge có sẵn trên máy. Chạy ngầm dùng "chế độ ẩn mới" của Chromium, không dùng bản rút gọn `headless shell`, để đăng nhập và crawl là cùng một trình duyệt. [Đề xuất]
+- Đăng nhập và chạy ngầm luôn dùng cùng một trình duyệt, theo đường dẫn ở phần dưới. Chạy ngầm dùng "chế độ ẩn mới", không dùng bản rút gọn `headless shell`. [Đề xuất]
 - Session của CLI không mang sang được, phải đăng nhập hoặc nhập cookie lại. Bản ghi tài khoản cũ trong database được giữ và nối lại theo ID tài khoản Facebook khi thêm session. Quyền vào nhóm cũ chỉ được dùng sau khi quét lại nhóm. Trước đó, nhóm ở trạng thái chờ session. [Đề xuất]
+
+### Trình duyệt (cập nhật 2026-12-29)
+
+- Người vận hành cấu hình được đường dẫn tới file chạy của trình duyệt (`chrome.exe`, `msedge.exe` hoặc Chromium). [Chốt]
+- Bộ cài không kèm Chromium nữa. Bản thử ngày 2026-12-29 nặng 864 MB, trong đó Chromium chiếm khoảng 721 MB; bỏ đi còn khoảng 140 MB. [Đề xuất]
+- Đường dẫn là cấu hình chung cho mọi session, lưu trong cấu hình trên máy, không lưu ở database. App có thể gợi ý Chrome hoặc Edge tìm thấy trên máy, nhưng chỉ dùng sau khi người vận hành chọn. [Đề xuất]
+- **Không chặn trước theo phiên bản.** Trình duyệt lệch phiên bản với Playwright vẫn được lưu và dùng thử. Lỗi được báo khi mở hoặc điều khiển trình duyệt thất bại. [Chốt]
+- Thông báo lỗi nêu đường dẫn, phiên bản trình duyệt nếu đọc được, phiên bản Chromium mà Playwright hỗ trợ và lý do. Lệch phiên bản chỉ được nêu là nguyên nhân có thể, không khẳng định. [Đề xuất]
+- Không tự chuyển sang trình duyệt khác khi lỗi, vì các trình duyệt có thể không đọc được thư mục session của nhau. [Đề xuất]
+- Đổi đường dẫn có hiệu lực từ lần mở trình duyệt tiếp theo. App báo trước rằng các session có thể phải đăng nhập lại, và kiểm tra lại từng session trước khi giao việc. [Đề xuất]
+- **Đánh đổi:** Chrome và Edge tự cập nhật, nên trình duyệt đang chạy tốt có thể hỏng sau một lần cập nhật. Cách xử lý là chọn trình duyệt khác hoặc nâng cấp app.
 
 ## 7. Nhóm và cấu hình
 
@@ -172,6 +183,7 @@ Session hợp lệ khi sẵn sàng, có quyền vào nhóm, không bị khóa v�
 - Cả việc lỗi: hẹn lại sau 10 phút, tăng gấp đôi đến 6 giờ. Thành công thì về lịch thường.
 - Lỗi 3 lần liên tiếp thì vào danh sách cần xử lý, vẫn tiếp tục thử theo nhịp trên.
 - Session hỏng hoặc thiếu session không tính là lỗi của nhóm.
+- Không mở được trình duyệt (chưa cấu hình, sai đường dẫn, không tương thích) là lỗi của hệ thống: không tính lỗi cho nhóm, không đổi trạng thái session. Việc quay lại hàng đợi, worker ngừng nhận việc và đưa một mục vào danh sách cần xử lý. Mỗi lần được đánh thức, worker thử mở lại trình duyệt và tự chạy tiếp khi mở được. [Đề xuất]
 - Không đọc được bài nào là lỗi, không phải thành công.
 - Từ 3 nhóm trở lên không đọc được bài nào trong một giờ dù session vẫn sẵn sàng thì cảnh báo "Facebook có thể đã đổi giao diện".
 
@@ -200,7 +212,7 @@ Bản phác thảo bấm được đã được xem và đồng ý về tổng t
 | Nhóm | Danh sách, thêm, chọn nhiều, chạy ngay, đặt lịch và giới hạn, bật/tắt, xóa |
 | Lượt chạy | Đang chạy, sắp tới, lịch sử kèm nhật ký, file lỗi, lấy bài cũ |
 | Báo cáo | Theo ngày, nhóm, session và chỉ số vận hành |
-| Hệ thống | Kết nối, trình duyệt, tác vụ Windows, ổ đĩa, giới hạn chạy ngầm |
+| Hệ thống | Kết nối, đường dẫn trình duyệt kèm nút mở thử, tác vụ Windows, ổ đĩa, giới hạn chạy ngầm |
 
 - Tổng quan theo kiểu **việc cần xử lý trước** (phương án A). [Đề xuất: chủ dự án duyệt chung, chưa chọn riêng A hay B]
 - Khu vực trạng thái chạy ngầm luôn hiện ở menu. Nếu worker không có dấu hiệu hoạt động quá 15 phút trong khi có việc đến hạn, hiện cảnh báo nổi bật.
@@ -227,7 +239,7 @@ Kết quả lượt chạy chỉ là "Đầy đủ" khi đã xác minh được 
 
 ## 11. Thiết lập lần đầu, bảo mật, nâng cấp
 
-- **Thiết lập:** màn hình hướng dẫn từng bước gồm database, MinIO, cập nhật cấu trúc database, cài tác vụ Windows, thêm session đầu tiên. Mỗi bước có kiểm tra thật. Có thể nhập từ file `.env` của CLI.
+- **Thiết lập:** màn hình hướng dẫn từng bước gồm database, MinIO, cập nhật cấu trúc database, đường dẫn trình duyệt, cài tác vụ Windows, thêm session đầu tiên. Mỗi bước có kiểm tra thật. Có thể nhập từ file `.env` của CLI.
 - **Dùng lại dữ liệu cũ:** nhóm trong database hiện ra ngay với bộ cấu hình mặc định. Chạy ngầm ở trạng thái **tạm dừng cho đến khi người vận hành bật lần đầu**, để không đồng loạt chạy ngoài ý muốn.
 - Trước khi cập nhật cấu trúc database, app hiện phiên bản và yêu cầu xác nhận đã sao lưu. Không chạy CLI và app cùng lúc trên một database.
 - **Bí mật:** thông tin kết nối được mã hóa theo tài khoản Windows. Log che mật khẩu, token, cookie.
@@ -250,10 +262,11 @@ Nghiệm thu trên Windows Server:
 4. Khởi động lại server: lịch tự chạy tiếp, không dồn việc.
 5. Mở đăng nhập một session worker đang dùng: không hỏng profile.
 6. Số trong báo cáo khớp với truy vấn trực tiếp database.
+7. Đặt sai đường dẫn trình duyệt: app báo lỗi rõ ràng, session và nhóm không bị đánh dấu lỗi. Sửa lại đường dẫn thì worker tự chạy tiếp.
 
 ## 13. Thứ tự thực hiện
 
-1. **Thử nghiệm rủi ro trước:** Chromium đi kèm, đăng nhập trong Remote Desktop, đăng xuất Windows, rồi từ Task Scheduler chạy **trọn một lượt quét feed và bình luận ở chế độ ẩn** bằng session đó. Kiểm tra cookie còn sống là chưa đủ. Chưa có bằng chứng chế độ ẩn chạy ổn định lâu dài trên Facebook. Nếu thất bại, dừng lại hỏi chủ dự án. Phương án dự phòng là chạy trong phiên Windows vẫn đăng nhập nhưng ngắt kết nối, đổi lại sẽ mất khả năng chạy sau khi đăng xuất hoặc khởi động lại.
+1. **Thử nghiệm rủi ro trước:** dùng đúng trình duyệt sẽ cấu hình trên server, đăng nhập trong Remote Desktop, đăng xuất Windows, rồi từ Task Scheduler chạy **trọn một lượt quét feed và bình luận ở chế độ ẩn** bằng session đó. Kiểm tra cookie còn sống là chưa đủ. Chưa có bằng chứng chế độ ẩn chạy ổn định lâu dài trên Facebook. Nếu thất bại, dừng lại hỏi chủ dự án. Phương án dự phòng là chạy trong phiên Windows vẫn đăng nhập nhưng ngắt kết nối, đổi lại sẽ mất khả năng chạy sau khi đăng xuất hoặc khởi động lại.
 2. Dựng khung Python + React và CI mới. Khung Electron đã được xóa ngày 2026-12-28 theo yêu cầu của chủ dự án.
 3. Chuyển lõi, sửa lỗi, mở rộng cấu trúc database.
 4. Hàng đợi và worker.
