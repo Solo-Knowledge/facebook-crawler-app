@@ -14,6 +14,7 @@ from fbcrawler.api.schemas import (
     ApiError,
     AssignBody,
     ConfigBody,
+    EnabledBody,
     GroupOut,
     LimitsBody,
     RemoveBody,
@@ -133,6 +134,15 @@ async def set_config(body: ConfigBody, services: Svc) -> Response:
         await services.targets.set_profile(body.group_ids, body.profile_id)
     elif body.limits is not None:
         await services.targets.set_own_limits(body.group_ids, to_limits(body.limits))
+    return Response(status_code=204)
+
+
+@router.post("/groups/enabled", status_code=204)
+async def set_enabled(body: EnabledBody, services: Svc) -> Response:
+    await _existing(services, body.group_ids)
+    await services.targets.set_enabled(body.group_ids, body.enabled)
+    if not body.enabled:
+        services.queue.discard(body.group_ids)  # a group that already runs is not stopped
     return Response(status_code=204)
 
 

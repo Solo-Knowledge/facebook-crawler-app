@@ -580,3 +580,88 @@ async def test_history_returns_as_many_runs_as_asked(env: Env) -> None:
     assert len((await env.client.get("/api/runs?limit=2")).json()) == 2
     assert len((await env.client.get("/api/runs?limit=9")).json()) == 3
     assert_error(await env.client.get("/api/runs?limit=0"), 422, "VALIDATION_ERROR")
+
+
+# -- turning groups off and pausing sessions ----------------------------------------------------
+
+
+async def test_run_of_a_disabled_group_is_refused_and_names_it(env: Env) -> None:
+    session = env.make_session()
+    off = await add_group(env, session)
+    on = await add_group(env, session, "https://www.facebook.com/groups/456/")
+    response = await env.client.post(
+        "/api/groups/enabled", json={"group_ids": [str(off)], "enabled": False}
+    )
+    assert response.status_code == 204
+    body = assert_error(
+        await env.client.post("/api/runs", json={"group_ids": [str(on), str(off)]}),
+        409,
+        "GROUP_DISABLED",
+    )
+    assert "123" in body["message"] and "456" not in body["message"]
+    assert env.crawler.started == []
+    assert (await env.client.get("/api/queue")).json()["waiting"] == []
+    groups = {g["id"]: g["enabled"] for g in (await env.client.get("/api/groups")).json()}
+    assert groups == {str(off): False, str(on): True}
+
+
+async def test_run_with_a_paused_session_is_refused_and_names_the_groups(env: Env) -> None:
+    paused, active = env.make_session("1"), env.make_session("2")
+    first = await add_group(env, paused)
+    second = await add_group(env, active, "https://www.facebook.com/groups/456/")
+    await env.services.sessions.start()
+    response = await env.client.post(f"/api/sessions/{paused}/paused", json={"paused": True})
+    assert response.status_code == 204
+    listed = {s["id"]: s["paused"] for s in (await env.client.get("/api/sessions")).json()}
+    assert listed == {str(paused): True, str(active): False}
+    body = assert_error(
+        await env.client.post("/api/runs", json={"group_ids": [str(second), str(first)]}),
+        409,
+        "SESSION_PAUSED",
+    )
+    assert "123" in body["message"] and "456" not in body["message"]
+    assert env.crawler.started == []
+    await env.client.post(f"/api/sessions/{paused}/paused", json={"paused": False})
+    response = await env.client.post("/api/runs", json={"group_ids": [str(first)]})
+    assert response.status_code == 200
+
+
+async def test_pausing_an_unknown_session_is_not_found(env: Env) -> None:
+    assert_error(
+        await env.client.post(f"/api/sessions/{uuid4()}/paused", json={"paused": True}),
+        404,
+        "SESSION_NOT_FOUND",
+    )
+    assert_error(
+        await env.client.post(
+            "/api/groups/enabled", json={"group_ids": [str(uuid4())], "enabled": False}
+        ),
+        404,
+        "GROUP_NOT_FOUND",
+    )
+
+
+async def test_disabling_or_pausing_takes_waiting_groups_out_but_keeps_the_running_one(
+    env: Env,
+) -> None:
+    mine, other = env.make_session("1"), env.make_session("2")
+    running = await add_group(env, mine)
+    waiting = await add_group(env, mine, "https://www.facebook.com/groups/456/")
+    third = await add_group(env, other, "https://www.facebook.com/groups/789/")
+    await env.services.sessions.start()
+    env.crawler.hold(running)
+    await env.client.post(
+        "/api/runs", json={"group_ids": [str(running), str(waiting), str(third)]}
+    )
+    await asyncio.sleep(0.05)
+    await env.client.post(
+        "/api/groups/enabled", json={"group_ids": [str(waiting), str(running)], "enabled": False}
+    )
+    queue = (await env.client.get("/api/queue")).json()
+    assert queue["current"]["target_id"] == str(running)
+    assert [w["target_id"] for w in queue["waiting"]] == [str(third)]
+    await env.client.post(f"/api/sessions/{other}/paused", json={"paused": True})
+    queue = (await env.client.get("/api/queue")).json()
+    assert queue["current"]["target_id"] == str(running)
+    assert queue["waiting"] == []
+    await env.client.post("/api/queue/stop", json={"all": True})

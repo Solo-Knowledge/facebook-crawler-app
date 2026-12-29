@@ -344,3 +344,20 @@ async def test_unreadable_settings_halt_without_their_content(
     assert "secret" not in str(queue.snapshot().halted_reason)
     assert crawler.started == []
     await queue.close()
+
+
+async def test_discard_removes_only_waiting_groups(store: SettingsStore) -> None:
+    crawler = FakeCrawler()
+    a, b, c = uuid4(), uuid4(), uuid4()
+    crawler.gate(a)
+    queue, _ = make(crawler, store)
+    queue.add([a, b, c])
+    await until(lambda: crawler.started == [a])
+    assert queue.discard([a, b, uuid4()]) == 1  # a runs: untouched
+    snap = queue.snapshot()
+    assert snap.current is not None and snap.current.target_id == a
+    assert snap.waiting == (c,)
+    assert queue.discard([]) == 0
+    crawler.gate(a).set()
+    await until(lambda: crawler.started == [a, c])
+    await queue.close()

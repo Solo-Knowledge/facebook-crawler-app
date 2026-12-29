@@ -51,6 +51,7 @@ class SessionView:
     status: str
     checked_at: datetime | None
     group_count: int
+    paused: bool = False
 
 
 class SessionService:
@@ -96,6 +97,7 @@ class SessionService:
                     known.status if known else UNCHECKED,
                     known.checked_at if known else None,
                     counts.get(stored.id, 0),
+                    known.paused if known else False,
                 )
             )
         return views
@@ -112,6 +114,10 @@ class SessionService:
 
     async def record(self, session_id: UUID, status: str) -> None:
         await self._accounts.set_status(session_id, status, datetime.now(UTC))
+
+    async def set_paused(self, session_id: UUID, paused: bool) -> None:
+        self._require(session_id)
+        await self._accounts.set_paused(session_id, paused)
 
     async def login(self, session_id: UUID | None = None) -> LoginOutcome:
         """Open a window and wait for the person to sign in.

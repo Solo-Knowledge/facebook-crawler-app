@@ -10,7 +10,7 @@ import asyncio
 import contextlib
 import logging
 from collections import deque
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Collection, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -96,6 +96,14 @@ class CrawlQueue:
         if self._waiting and (self._worker is None or self._worker.done()):
             self._worker = asyncio.get_running_loop().create_task(self._work())
         return added
+
+    def discard(self, target_ids: Collection[UUID]) -> int:
+        """Take groups out of the waiting list; the group that runs is never touched."""
+        wanted = set(target_ids)
+        kept = [t for t in self._waiting if t not in wanted]
+        removed = len(self._waiting) - len(kept)
+        self._waiting = deque(kept)
+        return removed
 
     async def stop_current(self) -> None:
         """Stop the group that runs; the queue then moves on to the next one."""

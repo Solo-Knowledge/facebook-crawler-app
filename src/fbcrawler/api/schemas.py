@@ -66,6 +66,7 @@ class SessionOut(BaseModel):
     status: str
     checked_at: datetime | None
     group_count: int
+    paused: bool
     busy: bool
 
 
@@ -139,6 +140,15 @@ class ConfigBody(BaseModel):
 
 class RemoveBody(BaseModel):
     group_ids: list[UUID]
+
+
+class EnabledBody(BaseModel):
+    group_ids: list[UUID]
+    enabled: bool
+
+
+class PausedBody(BaseModel):
+    paused: bool
 
 
 # -- runs and the queue -------------------------------------------------------------------

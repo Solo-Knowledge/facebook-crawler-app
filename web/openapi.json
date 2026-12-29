@@ -245,6 +245,28 @@
         "title": "ConfigBody",
         "type": "object"
       },
+      "EnabledBody": {
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "group_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Group Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "group_ids",
+          "enabled"
+        ],
+        "title": "EnabledBody",
+        "type": "object"
+      },
       "GroupOut": {
         "properties": {
           "enabled": {
@@ -536,6 +558,19 @@
         ],
         "title": "OperationStatus",
         "type": "string"
+      },
+      "PausedBody": {
+        "properties": {
+          "paused": {
+            "title": "Paused",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "paused"
+        ],
+        "title": "PausedBody",
+        "type": "object"
       },
       "PostDetailOut": {
         "properties": {
@@ -987,6 +1022,10 @@
             "title": "Name",
             "type": "string"
           },
+          "paused": {
+            "title": "Paused",
+            "type": "boolean"
+          },
           "status": {
             "title": "Status",
             "type": "string"
@@ -999,6 +1038,7 @@
           "status",
           "checked_at",
           "group_count",
+          "paused",
           "busy"
         ],
         "title": "SessionOut",
@@ -1380,6 +1420,37 @@
           }
         },
         "summary": "Set Config"
+      }
+    },
+    "/api/groups/enabled": {
+      "post": {
+        "operationId": "set_enabled_api_groups_enabled_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EnabledBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Enabled"
       }
     },
     "/api/groups/remove": {
@@ -2083,6 +2154,49 @@
           }
         },
         "summary": "Joined Groups"
+      }
+    },
+    "/api/sessions/{session_id}/paused": {
+      "post": {
+        "operationId": "set_paused_api_sessions__session_id__paused_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Session Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PausedBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Paused"
       }
     },
     "/api/setup": {

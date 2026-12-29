@@ -67,6 +67,9 @@ class TargetRepository:
             self._factory, lambda s: _set_limits(s, target_ids, None, limits), write=True
         )
 
+    async def set_enabled(self, target_ids: Sequence[UUID], enabled: bool) -> None:
+        await transact(self._factory, lambda s: _set_enabled(s, target_ids, enabled), write=True)
+
     async def unassign_session(self, session_id: UUID) -> None:
         await transact(self._factory, lambda s: _unassign(s, session_id), write=True)
 
@@ -203,6 +206,11 @@ def _set_session(target: CrawlTarget, session_id: UUID | None) -> None:
 def _assign(session: Session, target_ids: Sequence[UUID], session_id: UUID | None) -> None:
     for target in session.scalars(select(CrawlTarget).where(CrawlTarget.id.in_(target_ids))):
         _set_session(target, session_id)
+
+
+def _set_enabled(session: Session, target_ids: Sequence[UUID], enabled: bool) -> None:
+    for target in session.scalars(select(CrawlTarget).where(CrawlTarget.id.in_(target_ids))):
+        target.enabled = enabled
 
 
 def _unassign(session: Session, session_id: UUID) -> None:

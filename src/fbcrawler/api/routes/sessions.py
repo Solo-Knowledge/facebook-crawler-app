@@ -14,6 +14,7 @@ from fbcrawler.api.schemas import (
     LoginBody,
     Operation,
     OperationStatus,
+    PausedBody,
     SessionOut,
     SetupOut,
 )
@@ -62,6 +63,7 @@ async def list_sessions(services: Svc) -> list[SessionOut]:
             status=view.status,
             checked_at=view.checked_at,
             group_count=view.group_count,
+            paused=view.paused,
             busy=services.operations.is_busy(str(view.id)),
         )
         for view in await services.sessions.list()
@@ -115,6 +117,17 @@ async def joined_groups(session_id: UUID, services: Svc) -> Operation:
         return Outcome(OperationStatus.DONE, found.message, joined, found.complete)
 
     return _start(services, "joined-groups", str(session_id), session_id, work)
+
+
+@router.post("/sessions/{session_id}/paused", status_code=204)
+async def set_paused(session_id: UUID, body: PausedBody, services: Svc) -> Response:
+    require_session(services, session_id)
+    await services.sessions.set_paused(session_id, body.paused)
+    if body.paused:
+        # Groups of this session that wait are taken out; the one that runs goes on.
+        mine = {t.id for t in await services.targets.list() if t.session_id == session_id}
+        services.queue.discard(mine)
+    return Response(status_code=204)
 
 
 @router.delete("/sessions/{session_id}", status_code=204)

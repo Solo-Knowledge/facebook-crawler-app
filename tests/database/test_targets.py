@@ -119,3 +119,23 @@ async def test_adding_a_group_that_lost_its_session_gives_it_the_new_one(
     await repo.unassign_session(lost)
     assert await repo.add([info("a"), info("b")], new) == 1
     assert {t.external_id: t.session_id for t in await repo.list()} == {"a": kept, "b": new}
+
+
+async def test_set_enabled_turns_groups_off_and_back_on(database: SessionFactory) -> None:
+    repo = TargetRepository(database)
+    await repo.add([info("a"), info("b")], uuid4())
+    a, b = await repo.list()
+    await repo.set_enabled([a.id], False)
+    assert [t.enabled for t in await repo.list()] == [False, True]
+    await repo.set_enabled([a.id, b.id], True)
+    assert [t.enabled for t in await repo.list()] == [True, True]
+
+
+async def test_adding_a_removed_group_back_enables_it(database: SessionFactory) -> None:
+    repo = TargetRepository(database)
+    await repo.add([info("a")], uuid4())
+    (a,) = await repo.list()
+    await repo.set_enabled([a.id], False)
+    await repo.remove([a.id])
+    await repo.add([info("a")], uuid4())
+    assert [t.enabled for t in await repo.list()] == [True]

@@ -86,6 +86,21 @@ async def start_runs(body: RunBody, services: Svc) -> AddedOut:
             "GROUP_NO_SESSION",
             f"Nhóm chưa có session để chạy: {', '.join(lacking)}. Hãy gán session cho nhóm",
         )
+    off = [targets[g].name for g in body.group_ids if not targets[g].enabled]
+    if off:
+        raise ApiError(
+            409,
+            "GROUP_DISABLED",
+            f"Nhóm đang tắt: {', '.join(off)}. Hãy bật nhóm trước khi chạy",
+        )
+    paused_ids = {s.id for s in await services.sessions.list() if s.paused}
+    on_hold = [targets[g].name for g in body.group_ids if targets[g].session_id in paused_ids]
+    if on_hold:
+        raise ApiError(
+            409,
+            "SESSION_PAUSED",
+            f"Session của nhóm đang tạm dừng: {', '.join(on_hold)}. Hãy tiếp tục session trước khi chạy",
+        )
     return AddedOut(added=services.queue.add(body.group_ids))
 
 
