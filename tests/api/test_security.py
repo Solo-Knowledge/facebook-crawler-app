@@ -7,9 +7,13 @@ from pathlib import Path
 
 import pytest
 
-from fbcrawler.api.security import cookie_name, is_api_path
+from fbcrawler.api.security import cookie_name, host_port, is_api_path
 from fbcrawler.core.config.redaction import RedactionFilter
 from tests.api.conftest import PORT, TOKEN, Env
+
+
+def ascii_id(port: str) -> str:
+    return f"{port[:3]!a}-{len(port)}"
 
 
 async def test_api_without_cookie_is_unauthorized(env: Env) -> None:
@@ -227,3 +231,12 @@ class TestWithWebFolder:
         self, env: Env, path: str
     ) -> None:
         assert await raw_status(env, path) == 401
+
+
+@pytest.mark.parametrize("port", ["²", "٣", "9" * 5000, "", "-1", "65536"], ids=ascii_id)
+def test_a_malformed_port_is_not_our_host(port: str) -> None:
+    assert host_port(f"localhost:{port}") is None
+
+
+async def test_the_api_description_is_not_served(env: Env) -> None:
+    assert (await env.anonymous.get("/openapi.json")).status_code == 404

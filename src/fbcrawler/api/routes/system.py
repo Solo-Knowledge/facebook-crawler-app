@@ -57,10 +57,19 @@ async def put_system(body: SystemUpdate, services: Svc) -> SystemOut:
         headed_crawl=body.headed_crawl,
         limits=CrawlLimits(**body.limits.model_dump()),
     )
-    services.settings.save(updated)
     if browser != current.browser_path:
-        # Another browser may not hold the logins: every session must be checked again.
+        # Groups that only wait do not block: a queue halted by a bad browser needs this change.
+        crawling = services.queue.snapshot().current is not None
+        if crawling or services.operations.busy_keys() - {BROWSER_TEST}:
+            raise ApiError(
+                409,
+                "BROWSER_IN_USE",
+                "Đang crawl hoặc đang dùng session; hãy chờ xong hoặc dừng rồi mới đổi trình duyệt",
+            )
+        # Another browser may not hold the logins: every session must be checked again. This
+        # goes first, so that a failure never leaves READY next to a browser nobody checked.
         await services.accounts.reset_all()
+    services.settings.save(updated)
     return _system_out(services, updated)
 
 

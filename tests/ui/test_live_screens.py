@@ -324,3 +324,29 @@ async def test_only_https_permalinks_become_links(app_page: LiveApp) -> None:
     dialog = page.get_by_role("dialog", name="Chi tiết bài")
     await expect(dialog.get_by_role("link")).to_have_count(0)
     assert await page.locator('a[href^="javascript:"]').count() == 0
+
+
+async def test_adding_only_known_groups_says_so(app_page: LiveApp) -> None:
+    live, page = app_page, app_page.page
+    await live.add_group(live.make_session())
+    await page.reload()
+    await page.get_by_role("button", name="Thêm nhóm").click()
+    dialog = page.get_by_role("dialog", name="Thêm nhóm")
+    await dialog.get_by_label("Địa chỉ nhóm").fill("https://www.facebook.com/groups/123/")
+    await dialog.get_by_role("button", name="Thêm", exact=True).click()
+    await expect(dialog.get_by_role("alert")).to_contain_text("đã có trong danh sách")
+
+
+async def test_older_runs_can_be_shown(app_page: LiveApp) -> None:
+    live, page = app_page, app_page.page
+    group = await live.add_group(live.make_session())
+    for _ in range(101):
+        run_id = await live.services.runs.start(group, uuid4(), {}, session_name="session-01")
+        await live.services.runs.finish(run_id)
+    await goto(live, "Lượt chạy")
+    rows = page.get_by_role("table", name="Lịch sử lượt chạy").locator("tbody tr")
+    await expect(rows).to_have_count(100)
+    more = page.get_by_role("button", name="Xem lượt cũ hơn")
+    await more.click()
+    await expect(rows).to_have_count(101)
+    await expect(more).to_have_count(0)

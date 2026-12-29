@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ApiError, api } from "../../api/client";
+import { ApiError, api, type Schemas } from "../../api/client";
 import {
   startOperation,
   useAction,
@@ -58,8 +58,12 @@ export function AddGroups({
               joined: found.filter((group) => picked.has(group.external_id)),
             };
       try {
-        await api.post("/groups", body);
-        onClose();
+        const { added } = await api.post<Schemas["AddedOut"]>("/groups", body);
+        if (added > 0) onClose();
+        else
+          setProblem(
+            "Các nhóm này đã có trong danh sách và giữ nguyên session. Muốn dùng session khác, hãy chọn nhóm rồi bấm “Đổi session”.",
+          );
       } catch (error) {
         setProblem(error instanceof ApiError ? error.message : "Không thêm được");
       }

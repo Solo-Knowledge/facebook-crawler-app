@@ -34,7 +34,10 @@ def host_port(host: str) -> int | None:
         return None
     if not separator:
         return 80
-    return int(port) if port.isdigit() and int(port) < 65536 else None
+    # ASCII digits only, and few of them: `int` refuses "²" and very long numbers.
+    if not re.fullmatch(r"[0-9]{1,5}", port):
+        return None
+    return int(port) if int(port) < 65536 else None
 
 
 def is_api_path(path: str) -> bool:

@@ -9,7 +9,7 @@ from uuid import UUID, uuid4
 import pytest
 
 from fbcrawler.core.adapters.browser.profile_lock import ProfileLock
-from fbcrawler.core.application.sessions import JoinedGroups
+from fbcrawler.core.application.sessions import JoinedGroups, SessionNotFoundError
 from fbcrawler.core.domain.groups import GroupInfo
 from fbcrawler.core.domain.profiles import SessionCheck
 from tests.api.conftest import Env
@@ -520,3 +520,77 @@ async def test_adding_groups_counts_only_new_ones(env: Env) -> None:
     body = {"session_id": str(session), "urls": [GROUP], "joined": []}
     again = await env.client.post("/api/groups", json=body)
     assert again.json() == {"added": 0}
+
+
+async def test_changing_the_browser_during_a_crawl_is_refused(env: Env) -> None:
+    group = await add_group(env, env.make_session())
+    env.crawler.hold(group)
+    await env.client.post("/api/runs", json={"group_ids": [str(group)]})
+    await asyncio.sleep(0.05)
+    changed = await env.client.put("/api/system", json=system_body(env, browser_path="/other"))
+    assert_error(changed, 409, "BROWSER_IN_USE")
+    assert env.services.settings.load().browser_path == "/opt/browser/chrome"
+    # The other settings may still change: they apply from the next group on.
+    same = await env.client.put("/api/system", json=system_body(env, headed_crawl=True))
+    assert same.status_code == 200
+
+
+async def test_changing_the_browser_during_a_session_check_is_refused(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session = env.make_session()
+
+    async def slow(session_id: UUID) -> SessionCheck:
+        await asyncio.Event().wait()
+        raise AssertionError
+
+    monkeypatch.setattr(env.services.sessions, "check", slow)
+    await env.client.post(f"/api/sessions/{session}/check")
+    changed = await env.client.put("/api/system", json=system_body(env, browser_path="/other"))
+    assert_error(changed, 409, "BROWSER_IN_USE")
+
+
+async def test_failed_status_reset_keeps_the_old_browser(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def broken() -> None:
+        raise OSError("disk")
+
+    monkeypatch.setattr(env.services.accounts, "reset_all", broken)
+    changed = await env.client.put("/api/system", json=system_body(env, browser_path="/other"))
+    assert changed.status_code == 500
+    assert env.services.settings.load().browser_path == "/opt/browser/chrome"
+
+
+@pytest.mark.parametrize(
+    ("error", "message", "logged"),
+    [
+        (KeyError("bí mật"), "Có lỗi không mong đợi (KeyError)", True),
+        (SessionNotFoundError("x"), "Không tìm thấy session này", False),
+    ],
+)
+async def test_only_a_missing_session_is_called_missing(
+    env: Env,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    error: Exception,
+    message: str,
+    logged: bool,
+) -> None:
+    async def broken(session_id: UUID) -> SessionCheck:
+        raise error
+
+    monkeypatch.setattr(env.services.sessions, "check", broken)
+    started = (await env.client.post(f"/api/sessions/{env.make_session()}/check")).json()
+    assert (await wait_for(env, started["id"]))["message"] == message
+    assert ("Operation failed: KeyError" in caplog.text) is logged
+    assert "bí mật" not in caplog.text
+
+
+async def test_history_returns_as_many_runs_as_asked(env: Env) -> None:
+    group = await add_group(env, env.make_session())
+    for _ in range(3):
+        await env.services.runs.start(group, uuid4(), {}, session_name="s")
+    assert len((await env.client.get("/api/runs?limit=2")).json()) == 2
+    assert len((await env.client.get("/api/runs?limit=9")).json()) == 3
+    assert_error(await env.client.get("/api/runs?limit=0"), 422, "VALIDATION_ERROR")

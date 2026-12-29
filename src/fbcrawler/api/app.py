@@ -33,7 +33,13 @@ def create_app(services: Services, token: str, web_dir: Path | None) -> FastAPI:
         finally:
             await services.close()
 
-    app = FastAPI(title="Facebook Crawler", lifespan=lifespan, docs_url=None, redoc_url=None)
+    app = FastAPI(
+        title="Facebook Crawler",
+        lifespan=lifespan,
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,  # outside /api, so it would be served without the token
+    )
     app.state.services = services
     app.middleware("http")(security.make_guard(token))
 

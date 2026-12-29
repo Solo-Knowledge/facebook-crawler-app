@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type Schemas } from "./client";
 
 export type Session = Schemas["SessionOut"];
@@ -17,8 +17,12 @@ export const useSessions = () =>
   useQuery({ queryKey: ["sessions"], queryFn: () => api.get<Session[]>("/sessions") });
 export const useGroups = () =>
   useQuery({ queryKey: ["groups"], queryFn: () => api.get<Group[]>("/groups") });
-export const useRuns = () =>
-  useQuery({ queryKey: ["runs"], queryFn: () => api.get<Run[]>("/runs") });
+export const useRuns = (limit: number) =>
+  useQuery({
+    queryKey: ["runs", limit],
+    queryFn: () => api.get<Run[]>(`/runs?limit=${limit}`),
+    placeholderData: keepPreviousData,
+  });
 export const useRun = (id: string) =>
   useQuery({ queryKey: ["run", id], queryFn: () => api.get<Run>(`/runs/${id}`) });
 export const useRunPosts = (id: string) =>

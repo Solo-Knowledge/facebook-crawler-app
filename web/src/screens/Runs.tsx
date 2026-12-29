@@ -20,9 +20,13 @@ export function lastReason(run: Run): string {
   return step ? step.reason_text : "";
 }
 
+const PAGE = 100;
+
 export function Runs() {
   const queue = useQueue();
-  const runs = useRuns();
+  const [shown, setShown] = useState(PAGE);
+  // One more than is shown tells whether there are older runs.
+  const runs = useRuns(shown + 1);
   const [problem, setProblem] = useState<string | null>(null);
   const [backfilling, setBackfilling] = useState(false);
   const stop = useAction(
@@ -129,7 +133,7 @@ export function Runs() {
             </>
           }
         >
-          {(runs.data ?? []).map((run) => (
+          {(runs.data ?? []).slice(0, shown).map((run) => (
             <tr key={run.id}>
               <td>
                 <a
@@ -152,6 +156,14 @@ export function Runs() {
             </tr>
           ))}
         </Table>
+      )}
+
+      {(runs.data?.length ?? 0) > shown && (
+        <div className="actions left">
+          <button type="button" onClick={() => setShown(shown + PAGE)}>
+            Xem lượt cũ hơn
+          </button>
+        </div>
       )}
 
       <FailedFiles />

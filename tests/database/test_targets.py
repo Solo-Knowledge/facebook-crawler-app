@@ -107,3 +107,15 @@ async def test_rename_known_only_renames_existing_groups(database: SessionFactor
     assert {t.external_id: t.name for t in await repo.list()} == {"a": "Tên mới", "b": "Cũ"}
     with database() as session:
         assert session.scalar(select(func.count()).select_from(Group)) == 2
+
+
+async def test_adding_a_group_that_lost_its_session_gives_it_the_new_one(
+    database: SessionFactory,
+) -> None:
+    repo = TargetRepository(database)
+    kept, lost, new = uuid4(), uuid4(), uuid4()
+    await repo.add([info("a")], kept)
+    await repo.add([info("b")], lost)
+    await repo.unassign_session(lost)
+    assert await repo.add([info("a"), info("b")], new) == 1
+    assert {t.external_id: t.session_id for t in await repo.list()} == {"a": kept, "b": new}

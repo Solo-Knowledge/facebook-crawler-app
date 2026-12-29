@@ -159,7 +159,7 @@ Làm theo mục "Trình duyệt" của thiết kế chính: người dùng chọ
 
 - App gợi ý Chrome, Edge và Chromium của Playwright nếu tìm thấy, nhưng chỉ dùng sau khi người dùng chọn.
 - "Mở thử" mở và điều khiển trình duyệt ở cả chế độ có cửa sổ lẫn chế độ ẩn, bằng một thư mục tạm.
-- Đổi trình duyệt thì mọi session chuyển sang "Chưa kiểm tra". Lỗi trình duyệt không đổi trạng thái session và làm dừng cả hàng chờ.
+- Đổi trình duyệt thì mọi session chuyển sang "Chưa kiểm tra". Đang crawl hoặc đang dùng session thì app không cho đổi. Lỗi trình duyệt không đổi trạng thái session và làm dừng cả hàng chờ.
 - Mặc định crawl ở chế độ ẩn như bản chính. Tùy chọn "Hiện cửa sổ khi crawl" để nhìn trực tiếp app đang đọc gì. [Đề xuất]
 - `probe` giữ nguyên cách mở Chromium đi kèm.
 

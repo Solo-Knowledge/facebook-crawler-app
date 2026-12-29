@@ -37,7 +37,7 @@ class TargetRepository:
     async def add(self, groups: Sequence[GroupInfo], session_id: UUID) -> int:
         """Add groups, or bring removed ones back, using `session_id`; return how many changed.
 
-        A group that is already a target keeps the session it has.
+        A group that is already a target keeps the session it has, unless it has none.
         """
         return await transact(self._factory, lambda s: _add(s, groups, session_id), write=True)
 
@@ -94,7 +94,10 @@ def _add(session: Session, groups: Sequence[GroupInfo], session_id: UUID) -> int
         elif target.removed_at is not None:
             target.removed_at = None
             target.enabled = True
-            target.config = {**target.config, "session_id": str(session_id)}
+            _set_session(target, session_id)
+            added += 1
+        elif _session_of(target) is None:
+            _set_session(target, session_id)
             added += 1
     return added
 

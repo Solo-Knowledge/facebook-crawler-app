@@ -25,6 +25,10 @@ from fbcrawler.core.domain.profiles import Profile, SessionCheck
 MAX_SCROLLS = 100
 
 
+class SessionNotFoundError(LookupError):
+    """The session is not on this machine, for example because it was deleted."""
+
+
 @dataclass(frozen=True)
 class LoginOutcome:
     status: str  # READY | CLOSED_BY_USER | TIMED_OUT
@@ -225,5 +229,5 @@ class SessionService:
     def _require(self, session_id: UUID) -> StoredSession:
         stored = self._store.get(session_id)
         if stored is None:
-            raise LookupError("Không có session này")
+            raise SessionNotFoundError("Không có session này")
         return stored

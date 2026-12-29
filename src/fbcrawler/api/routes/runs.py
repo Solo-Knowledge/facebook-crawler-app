@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Query
 
 from fbcrawler.api.routes.deps import Svc, require_browser
 from fbcrawler.api.schemas import (
@@ -89,8 +90,11 @@ async def start_runs(body: RunBody, services: Svc) -> AddedOut:
 
 
 @router.get("/runs", response_model=list[RunOut])
-async def list_runs(services: Svc) -> list[RunOut]:
-    return [_run_out(view) for view in await services.runs.list()]
+async def list_runs(
+    services: Svc, limit: Annotated[int, Query(ge=1, le=1_000_000)] = 100
+) -> list[RunOut]:
+    """The newest runs first. Ask for one more than is shown to learn whether older ones exist."""
+    return [_run_out(view) for view in await services.runs.list(limit)]
 
 
 @router.get("/runs/{run_id}", response_model=RunOut)

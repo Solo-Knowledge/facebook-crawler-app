@@ -15,6 +15,7 @@ from uuid import UUID, uuid4
 from fbcrawler.api.schemas import JoinedGroup, Operation, OperationStatus
 from fbcrawler.core.adapters.browser.installed import BrowserLaunchError
 from fbcrawler.core.adapters.browser.profile_lock import SessionBusyError
+from fbcrawler.core.application.sessions import SessionNotFoundError
 
 log = logging.getLogger(__name__)
 
@@ -45,6 +46,9 @@ class OperationManager:
 
     def is_busy(self, key: str) -> bool:
         return key in self._keys
+
+    def busy_keys(self) -> frozenset[str]:
+        return frozenset(self._keys)
 
     def get(self, operation_id: UUID) -> Operation | None:
         return self._operations.get(operation_id)
@@ -95,7 +99,7 @@ class OperationManager:
             outcome = Outcome(OperationStatus.FAILED, "Session đang được dùng ở nơi khác")
         except BrowserLaunchError as error:
             outcome = Outcome(OperationStatus.FAILED, str(error))
-        except LookupError:
+        except SessionNotFoundError:
             outcome = Outcome(OperationStatus.FAILED, "Không tìm thấy session này")
         except Exception as error:  # noqa: BLE001 - the screen is told the kind only
             log.error("Operation failed: %s", type(error).__name__)
