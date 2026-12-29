@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from uuid import UUID
 
 from fastapi import APIRouter, Response
@@ -23,6 +24,7 @@ from fbcrawler.api.schemas import (
 from fbcrawler.api.services import Services
 from fbcrawler.core.adapters.browser.profile_lock import SessionBusyError
 
+log = logging.getLogger(__name__)
 router = APIRouter()
 
 NEW_LOGIN = "new-login"
@@ -98,8 +100,20 @@ async def import_cookies(body: ImportCookiesBody, services: Svc) -> Operation:
         # One file after another: each opens a browser on its own folder.
         while files:
             name, content = files.pop(0)
-            outcome = await services.sessions.import_cookies(content)
-            results.append(ImportedOut(file=name, ok=outcome.ok, message=outcome.message))
+            try:
+                outcome = await services.sessions.import_cookies(content)
+                results.append(ImportedOut(file=name, ok=outcome.ok, message=outcome.message))
+            except SessionBusyError:
+                results.append(
+                    ImportedOut(file=name, ok=False, message="Session đang được dùng ở nơi khác")
+                )
+            except Exception as error:  # noqa: BLE001 - the kind only; the text may quote a cookie
+                log.error("Cookie import of one file failed: %s", type(error).__name__)
+                results.append(
+                    ImportedOut(
+                        file=name, ok=False, message="Không nhập được file này; chưa lưu gì"
+                    )
+                )
         worked = sum(1 for r in results if r.ok)
         status = OperationStatus.DONE if worked else OperationStatus.FAILED
         message = f"Đã nhập {worked}/{len(results)} file"

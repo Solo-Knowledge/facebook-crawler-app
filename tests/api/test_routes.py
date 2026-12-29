@@ -719,9 +719,37 @@ async def test_import_cookies_fails_when_no_file_worked(
 async def test_import_cookies_limits_and_browser(env: Env) -> None:
     url = "/api/sessions/import-cookies"
     one = {"name": "a", "content": LEAK}
-    for files in ([], [one] * 51, [{"name": "a", "content": "x" * 1_000_001}]):
+    for files in (
+        [],
+        [one] * 51,
+        [{"name": "a", "content": "x" * 1_000_001}],
+        [{"name": "a", "content": "é" * 600_000}],
+    ):
         response = await env.client.post(url, json={"files": files})
         assert_error(response, 422, "VALIDATION_ERROR")
         assert LEAK not in response.text
     env.set_browser(None)
     assert_error(await env.client.post(url, json={"files": [one]}), 409, "BROWSER_NOT_SET")
+
+
+async def test_import_cookies_one_file_raising_does_not_stop_the_others(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from fbcrawler.core.application.sessions import ImportOutcome
+
+    async def fake_import(text: str) -> ImportOutcome:
+        if "boom" in text:
+            raise RuntimeError(f"driver said {LEAK}")
+        return ImportOutcome(True, uuid4(), "Đã nhập session-01")
+
+    monkeypatch.setattr(env.services.sessions, "import_cookies", fake_import)
+    files = [{"name": n, "content": c} for n, c in (("a", "ok"), ("b", "boom"), ("c", "ok"))]
+    started = await env.client.post("/api/sessions/import-cookies", json={"files": files})
+    done = await wait_for(env, started.json()["id"])
+    assert done["status"] == "DONE"
+    assert [(i["file"], i["ok"]) for i in done["imports"]] == [  # type: ignore[attr-defined]
+        ("a", True),
+        ("b", False),
+        ("c", True),
+    ]
+    assert LEAK not in str(done)

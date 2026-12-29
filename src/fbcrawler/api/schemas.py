@@ -6,7 +6,7 @@ from datetime import datetime
 from enum import Enum
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class ErrorBody(BaseModel):
@@ -80,6 +80,13 @@ class SessionOut(BaseModel):
 class CookieFile(BaseModel):
     name: str = Field(max_length=500)
     content: str = Field(max_length=1_000_000)
+
+    @field_validator("content")
+    @classmethod
+    def _at_most_one_megabyte(cls, value: str) -> str:
+        if len(value.encode()) > 1_000_000:
+            raise ValueError("too large")
+        return value
 
 
 class ImportCookiesBody(BaseModel):
