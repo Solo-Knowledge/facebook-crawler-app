@@ -57,3 +57,11 @@ def test_browser_version_reads_the_version_flag(tmp_path: Path) -> None:
     script.chmod(0o755)
     assert browser_version(script) == "150.0.1.2"
     assert browser_version(tmp_path / "none") is None
+
+
+async def test_bundled_chromium_is_found_from_inside_a_running_loop() -> None:
+    from playwright.async_api import async_playwright
+
+    async with async_playwright() as p:
+        expected = p.chromium.executable_path
+    assert expected in [browser.path for browser in find_browsers()]

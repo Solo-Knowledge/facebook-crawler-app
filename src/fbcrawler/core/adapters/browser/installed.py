@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import json
 import os
@@ -12,7 +13,7 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
-from playwright.async_api import async_playwright
+from playwright.async_api import BrowserContext, Page, async_playwright
 
 _VERSION = re.compile(r"\d+(?:\.\d+){2,3}")
 _VERSION_DIR = re.compile(r"\d+\.\d+\.\d+\.\d+")
@@ -81,11 +82,28 @@ def browser_version(path: Path) -> str | None:
 
 
 def _playwright_chromium() -> str | None:
-    from playwright.sync_api import sync_playwright
+    """Playwright's own Chromium, found on disk without starting a driver."""
+    import playwright
 
-    with contextlib.suppress(Exception), sync_playwright() as p:
-        path = p.chromium.executable_path
-        return path if Path(path).exists() else None
+    override = os.environ.get("PLAYWRIGHT_BROWSERS_PATH")
+    if override == "0":
+        root = Path(playwright.__file__).parent / "driver" / "package" / ".local-browsers"
+    elif override:
+        root = Path(override)
+    elif sys.platform == "win32":
+        root = Path(os.environ.get("LOCALAPPDATA", "")) / "ms-playwright"
+    else:
+        root = Path.home() / ".cache" / "ms-playwright"
+    browsers = Path(playwright.__file__).parent / "driver" / "package" / "browsers.json"
+    try:
+        data = json.loads(browsers.read_text(encoding="utf-8"))
+        revision = next(b["revision"] for b in data["browsers"] if b["name"] == "chromium")
+    except (OSError, ValueError, StopIteration, KeyError):
+        return None
+    name = "chrome.exe" if sys.platform == "win32" else "chrome"
+    for path in sorted((root / f"chromium-{revision}").glob(f"chrome-*/{name}")):
+        if path.is_file():
+            return str(path)
     return None
 
 
@@ -138,12 +156,14 @@ async def try_browser(path: str) -> None:
     Raises BrowserLaunchError if any step fails.
     """
     supported = supported_version()
-    version = browser_version(Path(path)) if Path(path).is_file() else None
+    version = await asyncio.to_thread(browser_version, Path(path))
     if not Path(path).is_file():
         raise BrowserLaunchError(path, version, supported, "Không tìm thấy trình duyệt")
     headed = sys.platform != "linux" or bool(os.environ.get("DISPLAY"))
     try:
-        with tempfile.TemporaryDirectory(prefix="fbcrawler-try-") as profile:
+        with tempfile.TemporaryDirectory(
+            prefix="fbcrawler-try-", ignore_cleanup_errors=True
+        ) as profile:
             async with async_playwright() as driver:
                 context = await driver.chromium.launch_persistent_context(
                     user_data_dir=profile, executable_path=path, headless=not headed, timeout=15000
@@ -168,10 +188,10 @@ async def try_browser(path: str) -> None:
         ) from error
 
 
-async def _hide_window(context: object, page: object) -> None:
+async def _hide_window(context: BrowserContext, page: Page) -> None:
     """Minimise the test window; best effort."""
     with contextlib.suppress(Exception):
-        session = await context.new_cdp_session(page)  # type: ignore[attr-defined]
+        session = await context.new_cdp_session(page)
         window = await session.send("Browser.getWindowForTarget")
         await session.send(
             "Browser.setWindowBounds",

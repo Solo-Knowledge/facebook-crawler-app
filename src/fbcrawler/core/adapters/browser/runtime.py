@@ -137,21 +137,24 @@ class BrowserRuntime:
                 self._driver = await _uninterrupted(
                     async_playwright().start(), lambda driver: driver.stop()
                 )
-            return await _uninterrupted(
-                self._driver.chromium.launch_persistent_context(
-                    user_data_dir=str(profile_dir), headless=not headed, **options
-                ),
-                lambda context: context.close(),
-            )
-        except BaseException as error:
-            await self._stop_idle_driver()
-            if path is not None and isinstance(error, Exception):
+            try:
+                return await _uninterrupted(
+                    self._driver.chromium.launch_persistent_context(
+                        user_data_dir=str(profile_dir), headless=not headed, **options
+                    ),
+                    lambda context: context.close(),
+                )
+            except Exception as error:
+                if path is None:
+                    raise
                 raise BrowserLaunchError(
                     path,
-                    browser_version(Path(path)),
+                    await asyncio.to_thread(browser_version, Path(path)),
                     supported_version(),
                     "Không khởi động được trình duyệt",
                 ) from error
+        except BaseException:
+            await self._stop_idle_driver()
             raise
 
     async def _close(self, ref: BrowserRef) -> None:

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 import sys
-from collections.abc import AsyncIterator, Callable
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -39,13 +39,6 @@ def launched_with(monkeypatch: pytest.MonkeyPatch) -> Callable[[], dict[str, Any
 
     monkeypatch.setattr(BrowserType, "launch_persistent_context", launch)
     return lambda: calls[-1]
-
-
-@pytest.fixture
-async def make_runtime(
-    tmp_path: Path, chromium_path: str
-) -> AsyncIterator[Callable[[Callable[[], str | None] | None], BrowserRuntime]]:
-    yield lambda path: BrowserRuntime(Paths.create(tmp_path), path)
 
 
 @pytest.mark.parametrize(
