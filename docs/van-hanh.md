@@ -7,9 +7,9 @@
 | `App` | Chạy tay; PR đụng `packaging/`, `scripts/build_app.py`, `src/fbcrawler/`, `web/`, `pyproject.toml`, `uv.lock` hoặc chính workflow | Build `FacebookCrawler.exe` cho Windows, chép sang `C:\Thử app crawl`, bỏ Node.js, uv và Python khỏi `PATH`, chạy `--selftest` (có mở cửa sổ app và thử Edge của máy), kiểm tra không còn tiến trình, lưu artifact `FacebookCrawler-windows` 14 ngày |
 | `Execute plan` | Chạy tay | Cho Claude thực thi một plan trên GitHub rồi mở PR, qua [plan-runner](https://github.com/Solo-Knowledge/plan-runner) |
 
-Chỉ sửa tài liệu thì `CI` và `Probe` không chạy. Khi thêm thư mục mã nguồn mới, nhớ thêm vào `paths` của `ci.yml` (cả hai danh sách, phải giống nhau). Nếu sau này đặt `CI` làm check bắt buộc cho `main`, PR chỉ sửa tài liệu sẽ bị kẹt ở trạng thái chờ; khi đó cần đổi cách lọc.
+Chỉ sửa tài liệu thì `CI`, `Probe` và `App` không chạy. Khi thêm thư mục mã nguồn mới, nhớ thêm vào `paths` của `ci.yml` (cả hai danh sách, phải giống nhau). Nếu sau này đặt `CI` làm check bắt buộc cho `main`, PR chỉ sửa tài liệu sẽ bị kẹt ở trạng thái chờ; khi đó cần đổi cách lọc.
 
-`CI` và `Probe` không cần secret. Cách dùng artifact của `Probe`: [hướng dẫn thử nghiệm chạy ngầm](thu-nghiem-chay-ngam.md).
+`CI`, `Probe` và `App` không cần secret. Cách dùng artifact của `Probe`: [hướng dẫn thử nghiệm chạy ngầm](thu-nghiem-chay-ngam.md); của `App`: [hướng dẫn dùng thử bản .exe](dung-thu.md). Trên máy, bản `.exe` build bằng `uv run --locked --all-groups python scripts/build_app.py` (kết quả ở `dist/FacebookCrawler`, cần Node.js). Job `App` chỉ chứng minh bản build mở được, tự kiểm tra và dọn sạch tiến trình trên runner; nó không thay cho việc thử bằng tay trên máy Windows thật (cửa sổ, SmartScreen, mở lần hai, hộp hỏi khi đóng).
 
 Build bản thử trên máy (kết quả ở `dist/fbcrawler-probe`, trên Linux chỉ để kiểm tra):
 

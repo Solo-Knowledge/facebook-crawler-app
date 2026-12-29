@@ -2,7 +2,7 @@
 
 App cho Windows để quản lý session Facebook và tự động thu thập bài đăng, bình luận, ảnh và video trong các nhóm mà tài khoản đã tham gia. App thay thế `facebook-crawler-cli`.
 
-**Trạng thái:** bản dùng thử đầu tiên: app chạy cục bộ với giao diện web, quản lý session, nhóm và lượt chạy, lưu vào SQLite trên máy (chưa có SQL Server, hàng đợi, lịch và worker). Nhiều phần trên giao diện còn chờ làm và được đánh dấu "Chưa làm". Chưa được đối chiếu với Facebook thật; xem [hướng dẫn dùng thử](docs/dung-thu.md). Bản thử chạy ngầm (`fbcrawler-probe`) vẫn còn, đang chờ chạy thử trên server.
+**Trạng thái:** bản dùng thử cho Windows: có `FacebookCrawler.exe` mở trong cửa sổ riêng, giao diện đầy đủ các màn hình Tổng quan, Báo cáo, Nhóm, Session, Lượt chạy, Hệ thống và thiết lập lần đầu, dữ liệu lưu trong SQLite trên máy (tự nâng cấp có sao lưu). **Chưa có worker chạy ngầm, lịch chạy hay SQL Server**: đóng app là dừng crawl. Các phần còn chờ làm được đánh dấu "Chưa làm". Chưa được đối chiếu với Facebook thật; xem [hướng dẫn dùng thử bản .exe](docs/dung-thu.md). Bản thử chạy ngầm (`fbcrawler-probe`) vẫn còn, đang chờ chạy thử trên server.
 
 ## Cài đặt
 
@@ -27,7 +27,7 @@ uv run --locked playwright install-deps chromium
 uv run --locked fbcrawler-app
 ```
 
-App in một địa chỉ có mã truy cập và tự mở trình duyệt; lần đầu sẽ dựng giao diện bằng `npm`. Thêm `--no-browser`, `--data THƯ_MỤC` hoặc `--port CỔNG` khi cần. Cách dùng thử và 6 bước đối chiếu: [hướng dẫn dùng thử](docs/dung-thu.md).
+App in một địa chỉ có mã truy cập và tự mở trình duyệt; lần đầu sẽ dựng giao diện bằng `npm`. Thêm `--no-browser`, `--data THƯ_MỤC` hoặc `--port CỔNG` khi cần. Trên Windows, lệnh `uv run --locked fbcrawler-desktop` mở app trong cửa sổ riêng như bản `.exe` (cần WebView2). Cách dùng thử và 6 bước đối chiếu: [hướng dẫn dùng thử bản .exe](docs/dung-thu.md).
 
 **Hạn chế đã biết:** một nhóm thêm bằng tên trong URL (`/groups/yeucaycanh`) và bằng ID số được coi là hai nhóm; hãy thêm mỗi nhóm bằng một kiểu duy nhất.
 
@@ -66,6 +66,17 @@ Test dùng trang Facebook giả, không cần đăng nhập.
 
 ## Build bản chạy trên Windows
 
+### FacebookCrawler.exe
+
+```powershell
+uv run --locked --all-groups python scripts/build_app.py
+.\dist\FacebookCrawler\FacebookCrawler.exe
+```
+
+Script dựng giao diện web (cần Node.js), chạy PyInstaller rồi kiểm tra thư mục kết quả `dist\FacebookCrawler`. Bản build không kèm trình duyệt để crawl (chọn Chrome hoặc Edge của máy) và không cần Node.js hay Python khi chạy; khi chuyển máy phải chép **cả thư mục**. Tải sẵn: `FacebookCrawler-windows` ở tab **Actions** → **App**. Dữ liệu nằm ở `%LOCALAPPDATA%\FacebookCrawler`, tách khỏi thư mục chương trình.
+
+### Bản thử chạy ngầm
+
 Build ngay trên Windows, vì PyInstaller không tạo được tệp `.exe` từ Linux:
 
 ```powershell
@@ -81,7 +92,8 @@ Không muốn tự build thì tải `fbcrawler-probe-windows` ở tab **Actions*
 
 - [Thiết kế giai đoạn 1](docs/superpowers/specs/2026-12-28-facebook-crawler-app-design.md)
 - [Kế hoạch 1: lõi trình duyệt và bản thử chạy ngầm](docs/superpowers/plans/2026-12-28-loi-trinh-duyet-va-ban-thu-chay-ngam.md)
-- [Hướng dẫn dùng thử bản đầu](docs/dung-thu.md)
+- [Hướng dẫn dùng thử bản .exe](docs/dung-thu.md)
+- [Thiết kế app đầy đủ chạy trên máy Windows](docs/superpowers/specs/2026-12-29-ban-day-du-tren-may-design.md)
 - [Thiết kế bản dùng thử](docs/superpowers/specs/2026-12-29-ban-dung-thu-design.md)
 - [Hướng dẫn thử nghiệm chạy ngầm](docs/thu-nghiem-chay-ngam.md)
 - [CI và secret](docs/van-hanh.md)
