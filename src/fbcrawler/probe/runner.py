@@ -15,7 +15,6 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from urllib.parse import urlsplit
 from uuid import UUID
 
 from fbcrawler.core.adapters.browser.profile_lock import SessionBusyError
@@ -23,6 +22,7 @@ from fbcrawler.core.adapters.browser.runtime import BrowserRuntime
 from fbcrawler.core.adapters.browser.session import check_session
 from fbcrawler.core.config.paths import Paths
 from fbcrawler.core.domain.crawl import CrawlConfig
+from fbcrawler.core.domain.groups import parse_group_url
 from fbcrawler.core.domain.observations import Observation, PostDraft
 from fbcrawler.core.domain.profiles import BrowserRef, Profile
 from fbcrawler.probe.report import GroupResult, InputError, ProbeRun, describe_error
@@ -37,10 +37,6 @@ PROFILE = Profile(
 )
 MAX_GROUPS = 3
 
-_FACEBOOK_HOSTS = ("facebook.com", "www.facebook.com", "m.facebook.com", "web.facebook.com")
-_GROUP_PATH = re.compile(r"/groups/([A-Za-z0-9._-]+)(?:/.*)?")
-# Pages under /groups/ that are not a group.
-_NOT_GROUPS = (".", "..", "create", "discover", "feed", "joins", "search")
 _SESSION_LOST = ("LOGIN_REQUIRED", "CHALLENGED")
 _DRIVE_REMOTE = 4
 
@@ -79,23 +75,10 @@ class Limits:
 
 def group_url(url: str) -> str:
     """Return the canonical address of the group that `url` points to."""
-    rejected = InputError(f"Không phải địa chỉ nhóm Facebook: {url.strip()!r}")
-    text = url.strip()
-    if "://" not in text:
-        text = f"https://{text}"
     try:
-        parts = urlsplit(text)
+        return parse_group_url(url).canonical_url
     except ValueError as error:
-        raise rejected from error
-    match = _GROUP_PATH.fullmatch(parts.path)
-    if (
-        parts.scheme not in ("http", "https")
-        or parts.netloc.lower() not in _FACEBOOK_HOSTS
-        or match is None
-        or match[1].lower() in _NOT_GROUPS
-    ):
-        raise rejected
-    return f"https://www.facebook.com/groups/{match[1]}/"
+        raise InputError(str(error)) from error
 
 
 def probe_config(urls: Sequence[str], max_posts: int = 10, comment_posts: int = 2) -> ProbeConfig:
