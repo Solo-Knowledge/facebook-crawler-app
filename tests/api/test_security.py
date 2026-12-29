@@ -93,7 +93,7 @@ async def test_open_without_token_is_unauthorized(env: Env) -> None:
 async def test_open_sets_a_strict_http_only_cookie_and_redirects(env: Env) -> None:
     response = await env.anonymous.get("/open", params={"token": TOKEN})
     assert response.status_code == 303
-    assert response.headers["location"] == "/#/nhom"
+    assert response.headers["location"] == "/#/"
     cookie = response.headers["set-cookie"]
     assert cookie.startswith(f"{cookie_name(PORT)}={TOKEN}")
     assert str(PORT) in cookie.split("=")[0]

@@ -1,7 +1,6 @@
 import type { Route } from "../route";
 
 export type PendingKey =
-  | "overview"
   | "schedule"
   | "upcoming"
   | "failed-files"
@@ -15,7 +14,6 @@ export type PendingKey =
 
 /** The one place that says what is not built yet, and on which screen it shows. */
 export const PENDING: Record<PendingKey, { title: string; where: Route }> = {
-  overview: { title: "Tổng quan", where: "tong-quan" },
   schedule: { title: "Lịch chạy của nhóm", where: "nhom" },
   upcoming: { title: "Lượt chạy sắp tới", where: "luot-chay" },
   "failed-files": { title: "File ảnh và video bị lỗi", where: "luot-chay" },

@@ -343,6 +343,19 @@ class ReportOut(BaseModel):
     files_new: int | None = None  # files are not stored yet
 
 
+class AttentionOut(BaseModel):
+    code: str
+    subject: str
+    detail: str
+    target_id: UUID | None
+
+
+class OverviewOut(BaseModel):
+    attention: list[AttentionOut]
+    today: PostCountsOut
+    week: list[DayRowOut]  # seven days, the last one today
+
+
 class ReportGroupOption(BaseModel):
     id: UUID
     name: str

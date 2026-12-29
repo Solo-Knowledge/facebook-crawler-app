@@ -83,6 +83,10 @@ class RunRepository:
     async def list(self, limit: int = 100) -> list[RunView]:
         return await transact(self._factory, lambda s: _views(s, None, limit), write=False)
 
+    async def latest_finished(self) -> dict[UUID, RunView]:
+        """The newest finished run of every group; interrupted runs are not finished."""
+        return await transact(self._factory, _latest_finished, write=False)
+
     async def get(self, run_id: UUID) -> RunView | None:
         found = await transact(self._factory, lambda s: _views(s, run_id, 1), write=False)
         return found[0] if found else None
@@ -198,7 +202,22 @@ def _result_of(status: str) -> RunResult | None:
         return None  # still running
 
 
-def _views(session: Session, run_id: UUID | None, limit: int) -> list[RunView]:
+def _latest_finished(session: Session) -> dict[UUID, RunView]:
+    newest: dict[UUID, UUID] = {}
+    rows = session.execute(
+        select(CrawlRun.id, CrawlRun.summary)
+        .where(CrawlRun.runtime_status == FINISHED)
+        .order_by(CrawlRun.started_at.desc(), literal_column("crawl_runs.rowid").desc())
+    )
+    for run_id, summary in rows:
+        newest.setdefault(UUID(str(summary["target_id"])), run_id)
+    found = _views(session, None, len(newest), set(newest.values()))
+    return {view.target_id: view for view in found}
+
+
+def _views(
+    session: Session, run_id: UUID | None, limit: int, only: set[UUID] | None = None
+) -> list[RunView]:
     query = (
         select(CrawlRun)
         .order_by(CrawlRun.started_at.desc(), literal_column("crawl_runs.rowid").desc())
@@ -206,6 +225,8 @@ def _views(session: Session, run_id: UUID | None, limit: int) -> list[RunView]:
     )
     if run_id is not None:
         query = query.where(CrawlRun.id == run_id)
+    if only is not None:
+        query = query.where(CrawlRun.id.in_(only))
     views = []
     for run in session.scalars(query):
         attempts = session.scalars(

@@ -5,9 +5,9 @@ export type Route = string;
 
 export const SCREENS = ["tong-quan", "session", "nhom", "luot-chay", "bao-cao", "he-thong"] as const;
 
+/** Empty when no screen is named; the app picks one once it knows how far the setup is. */
 function read(): Route {
-  const raw = window.location.hash.replace(/^#\/?/, "");
-  return raw === "" ? "nhom" : raw;
+  return window.location.hash.replace(/^#\/?/, "");
 }
 
 function subscribe(onChange: () => void): () => void {

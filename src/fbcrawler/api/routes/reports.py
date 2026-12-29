@@ -28,7 +28,7 @@ router = APIRouter()
 MAX_DAYS = 366
 
 
-def _counts(counts: PostCounts) -> PostCountsOut:
+def counts_out(counts: PostCounts) -> PostCountsOut:
     return PostCountsOut(**vars(counts))
 
 
@@ -55,10 +55,10 @@ async def report(
         raise ApiError(422, "BAD_PERIOD", "Khoảng ngày không hợp lệ (tối đa 366 ngày)")
     result = await services.reports.report(start, end, group_id, session_id)
     return ReportOut(
-        days=[DayRowOut(day=r.day, counts=_counts(r.counts)) for r in result.days],
+        days=[DayRowOut(day=r.day, counts=counts_out(r.counts)) for r in result.days],
         groups=[
             GroupRowOut(
-                target_id=r.target_id, name=r.name, removed=r.removed, counts=_counts(r.counts)
+                target_id=r.target_id, name=r.name, removed=r.removed, counts=counts_out(r.counts)
             )
             for r in result.groups
         ],
@@ -67,7 +67,7 @@ async def report(
                 session_id=r.session_id,
                 name=r.name,
                 group_count=r.group_count,
-                counts=_counts(r.counts),
+                counts=counts_out(r.counts),
             )
             for r in result.sessions
         ],

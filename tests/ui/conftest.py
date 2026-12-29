@@ -201,6 +201,8 @@ async def app_page(tmp_path: Path, web_dist: Path) -> AsyncIterator[LiveApp]:
             )
             page.on("pageerror", lambda e: live.errors.append(str(e)))
             await live.open()
+            # Most tests start on the groups; the landing test opens the app again.
+            await page.evaluate("location.hash = '#/nhom'")
             yield live
         finally:
             await browser.close()

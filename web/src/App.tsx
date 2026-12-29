@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useConnectionLost } from "./api/connection";
-import { useQueue } from "./api/queries";
+import { useQueue, useSetup } from "./api/queries";
 import { Nav } from "./components/Nav";
 import { useRoute } from "./route";
 import { Groups } from "./screens/Groups";
@@ -22,7 +22,7 @@ function useReloadOnQueueChange(): void {
     : null;
   useEffect(() => {
     if (signature === null) return;
-    for (const key of ["groups", "runs", "sessions", "run"]) {
+    for (const key of ["groups", "runs", "sessions", "run", "overview"]) {
       void client.invalidateQueries({ queryKey: [key] });
     }
   }, [signature, client]);
@@ -49,19 +49,30 @@ function Screen({ route }: { route: string }) {
 }
 
 export function App() {
-  const [route] = useRoute();
+  const [raw] = useRoute();
+  const setup = useSetup();
+  // An empty address opens the overview once the three first steps are done, else the groups.
+  const first = setup.data;
+  const route =
+    raw !== ""
+      ? raw
+      : first
+        ? first.browser && first.session && first.group
+          ? "tong-quan"
+          : "nhom"
+        : null;
   const lost = useConnectionLost();
   useReloadOnQueueChange();
   return (
     <div className="shell">
-      <Nav route={route} />
+      <Nav route={route ?? ""} />
       <main>
         {lost && (
           <div role="alert" className="banner">
             Mất kết nối với app. Hãy kiểm tra cửa sổ lệnh đang chạy app, rồi mở lại địa chỉ trong đó.
           </div>
         )}
-        <Screen route={route} />
+        {route !== null && <Screen route={route} />}
       </main>
     </div>
   );

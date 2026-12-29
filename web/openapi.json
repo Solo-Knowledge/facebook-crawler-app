@@ -65,6 +65,42 @@
         "title": "AssignBody",
         "type": "object"
       },
+      "AttentionOut": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "subject": {
+            "title": "Subject",
+            "type": "string"
+          },
+          "target_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Id"
+          }
+        },
+        "required": [
+          "code",
+          "subject",
+          "detail",
+          "target_id"
+        ],
+        "title": "AttentionOut",
+        "type": "object"
+      },
       "BrowserOut": {
         "properties": {
           "name": {
@@ -679,6 +715,34 @@
         ],
         "title": "OperationStatus",
         "type": "string"
+      },
+      "OverviewOut": {
+        "properties": {
+          "attention": {
+            "items": {
+              "$ref": "#/components/schemas/AttentionOut"
+            },
+            "title": "Attention",
+            "type": "array"
+          },
+          "today": {
+            "$ref": "#/components/schemas/PostCountsOut"
+          },
+          "week": {
+            "items": {
+              "$ref": "#/components/schemas/DayRowOut"
+            },
+            "title": "Week",
+            "type": "array"
+          }
+        },
+        "required": [
+          "attention",
+          "today",
+          "week"
+        ],
+        "title": "OverviewOut",
+        "type": "object"
       },
       "PausedBody": {
         "properties": {
@@ -1945,6 +2009,24 @@
           }
         },
         "summary": "Cancel Operation"
+      }
+    },
+    "/api/overview": {
+      "get": {
+        "operationId": "overview_api_overview_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OverviewOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Overview"
       }
     },
     "/api/posts/{post_id}": {

@@ -10,6 +10,7 @@ export type Queue = Schemas["QueueOut"];
 export type Operation = Schemas["Operation"];
 export type SystemInfo = Schemas["SystemOut"];
 export type Report = Schemas["ReportOut"];
+export type Overview = Schemas["OverviewOut"];
 export type ReportOptions = Schemas["ReportOptionsOut"];
 export interface ReportQuery {
   start: string;
@@ -64,6 +65,13 @@ export const useReportOptions = () =>
   useQuery({
     queryKey: ["report-options"],
     queryFn: () => api.get<ReportOptions>("/reports/options"),
+  });
+/** What needs doing and the week's figures: asked again every 10 seconds. */
+export const useOverview = () =>
+  useQuery({
+    queryKey: ["overview"],
+    queryFn: () => api.get<Overview>("/overview"),
+    refetchInterval: 10_000,
   });
 export const useSystem = () =>
   useQuery({ queryKey: ["system"], queryFn: () => api.get<SystemInfo>("/system") });
