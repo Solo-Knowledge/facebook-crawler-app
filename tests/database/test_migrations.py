@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from fbcrawler.core.adapters.database import migrations
+from fbcrawler.core.adapters.database import engine, migrations
 from fbcrawler.core.adapters.database.engine import (
     SCHEMA_VERSION,
     SchemaMismatchError,
@@ -131,12 +131,36 @@ def test_failed_upgrade_leaves_the_file_as_it_was(
     monkeypatch.setitem(migrations.MIGRATIONS, 1, broken)
     with pytest.raises(UpgradeError) as caught:
         open_database(f"sqlite:///{v1_file}")
-    assert "SECRET-SQL" not in str(caught.value)
+    message = str(caught.value)
+    assert "SECRET-SQL" not in message
+    assert str(v1_file) in message and "RuntimeError" in message
+    backup = caught.value.backup
+    assert backup is not None and backup.exists() and str(backup) in message
+    assert user_version(backup) == 1 and row_counts(backup) == before
     assert user_version(v1_file) == 1
     assert row_counts(v1_file) == before
-    assert "paused" not in {
-        c[1] for c in sqlite3.connect(v1_file).execute("PRAGMA table_info(worker_profiles)")
-    }
+    raw = sqlite3.connect(v1_file)
+    try:
+        columns = {c[1] for c in raw.execute("PRAGMA table_info(worker_profiles)")}
+    finally:
+        raw.close()
+    assert "paused" not in columns
+
+
+def test_backup_that_cannot_be_written_stops_the_upgrade(
+    v1_file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def failing_copy(path: Path, target: Path) -> None:
+        target.write_bytes(b"partial")
+        raise OSError("disk full")
+
+    before = row_counts(v1_file)
+    monkeypatch.setattr(engine, "_copy", failing_copy)
+    with pytest.raises(UpgradeError) as caught:
+        open_database(f"sqlite:///{v1_file}")
+    assert caught.value.backup is None
+    assert user_version(v1_file) == 1 and row_counts(v1_file) == before
+    assert [p.name for p in v1_file.parent.iterdir() if ".bak" in p.name] == []
 
 
 def test_rows_only_in_the_wal_are_in_the_backup(v1_file: Path) -> None:

@@ -112,10 +112,16 @@ def _upgrade(path: Path, found: int) -> None:
     """Back the file up, then run every migration in one transaction."""
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     backup = path.with_name(f"{path.name}.v{found}-{stamp}.bak")
+    counter = 1
+    while backup.exists():  # never overwrite an earlier backup
+        backup = path.with_name(f"{path.name}.v{found}-{stamp}-{counter}.bak")
+        counter += 1
+    partial = backup.with_name(backup.name + ".part")
     try:
-        _copy(path, backup)
+        _copy(path, partial)
+        partial.replace(backup)
     except (sqlite3.Error, OSError) as error:
-        backup.unlink(missing_ok=True)
+        partial.unlink(missing_ok=True)  # only the file this call was writing
         raise UpgradeError(path, error, None) from None
     connection = sqlite3.connect(path, timeout=BUSY_TIMEOUT_MS / 1000, isolation_level=None)
     try:
