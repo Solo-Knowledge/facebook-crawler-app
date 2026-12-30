@@ -75,6 +75,13 @@ uv run --locked --all-groups python scripts/build_app.py
 
 Script dựng giao diện web (cần Node.js), chạy PyInstaller rồi kiểm tra thư mục kết quả `dist\FacebookCrawler`. Bản build không kèm trình duyệt để crawl (chọn Chrome hoặc Edge của máy) và không cần Node.js hay Python khi chạy; khi chuyển máy phải chép **cả thư mục**. Tải sẵn: `FacebookCrawler-windows` ở tab **Actions** → **App**, chỉ khi lần chạy đó xanh (workflow `App` chưa chạy trên Windows khi viết dòng này). Dữ liệu nằm ở `%LOCALAPPDATA%\FacebookCrawler`, tách khỏi thư mục chương trình.
 
+### Phát hành phiên bản
+
+1. Sửa `__version__` trong `src/fbcrawler/__init__.py` (dạng `X.Y.Z`) rồi đưa lên `main`. Đây là nơi duy nhất ghi version; thay đổi chỉ gồm tệp này không chạy CI.
+2. Mở tab **Actions** → **Release** → **Run workflow**, chọn nhánh `main`.
+
+Workflow build và tự kiểm tra bản `.exe`, rồi tạo tag `vX.Y.Z` và release kèm tệp `.zip`. Nếu tag của version đó đã có, workflow dừng lại.
+
 ### Bản thử chạy ngầm
 
 Build ngay trên Windows, vì PyInstaller không tạo được tệp `.exe` từ Linux:

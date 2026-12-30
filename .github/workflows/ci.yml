@@ -7,6 +7,8 @@ on:
     branches: [main]
     paths:
       - src/**
+      # Holds only the version: changing it alone starts no run.
+      - "!src/fbcrawler/__init__.py"
       - tests/**
       - scripts/**
       - packaging/**
@@ -20,6 +22,8 @@ on:
     branches: [main]
     paths:
       - src/**
+      # Holds only the version: changing it alone starts no run.
+      - "!src/fbcrawler/__init__.py"
       - tests/**
       - scripts/**
       - packaging/**

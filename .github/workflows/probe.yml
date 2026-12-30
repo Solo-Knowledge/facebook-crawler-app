@@ -7,6 +7,8 @@ on:
       - packaging/**
       - scripts/build_probe.py
       - src/fbcrawler/**
+      # Holds only the version: changing it alone starts no run.
+      - "!src/fbcrawler/__init__.py"
       - pyproject.toml
       - uv.lock
       - .github/workflows/probe.yml

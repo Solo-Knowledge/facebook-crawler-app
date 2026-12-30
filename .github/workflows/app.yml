@@ -2,11 +2,14 @@ name: App
 
 on:
   workflow_dispatch:
+  workflow_call:
   pull_request:
     paths:
       - packaging/**
       - scripts/build_app.py
       - src/fbcrawler/**
+      # Holds only the version: changing it alone starts no run.
+      - "!src/fbcrawler/__init__.py"
       - web/**
       - pyproject.toml
       - uv.lock
@@ -16,7 +19,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: app-${{ github.ref }}
+  # A called workflow sees its caller's name, so a release and an App run never cancel each other.
+  group: app-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:
