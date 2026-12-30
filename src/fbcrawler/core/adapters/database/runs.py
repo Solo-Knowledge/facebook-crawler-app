@@ -76,13 +76,6 @@ class RunRepository:
     async def finish(self, run_id: UUID) -> None:
         await transact(self._factory, lambda s: _finish(s, run_id), write=True)
 
-    async def interrupt_unfinished(self) -> int:
-        """Close what a crash or shutdown left open; return how many runs that was."""
-        now = datetime.now(UTC)
-        return await transact(
-            self._factory, lambda s: close_open_runs(s, None, "APP_CLOSED", now), write=True
-        )
-
     async def check_hold(self) -> None:
         """Run the active write guard, if any, without writing anything."""
         await transact(self._factory, lambda _s: None, write=True)

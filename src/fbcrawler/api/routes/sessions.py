@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections import Counter
+from datetime import UTC, datetime
 from uuid import UUID
 
 from fastapi import APIRouter, Response
@@ -176,7 +177,7 @@ async def set_paused(session_id: UUID, body: PausedBody, services: Svc) -> Respo
     if body.paused:
         # Groups of this session that wait are taken out; the one that runs goes on.
         mine = {t.id for t in await services.targets.list() if t.session_id == session_id}
-        services.queue.discard(mine)
+        await services.work.cancel(mine, datetime.now(UTC))
     return Response(status_code=204)
 
 

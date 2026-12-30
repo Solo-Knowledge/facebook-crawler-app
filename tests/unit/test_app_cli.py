@@ -268,6 +268,17 @@ def test_serving_turns_the_access_log_off_and_listens_on_loopback(
     assert seen["host"] == "127.0.0.1"
 
 
+def test_the_app_starts_the_real_worker_process(tmp_path: Path) -> None:
+    from fbcrawler.api.services import build_services
+    from fbcrawler.core.adapters.worker_process import ProcessStarter
+
+    services = build_services(Paths.create(tmp_path / "data"))
+    try:
+        assert isinstance(services.starter, ProcessStarter)
+    finally:
+        asyncio.run(services.close())
+
+
 def test_failed_startup_says_where_the_log_is(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

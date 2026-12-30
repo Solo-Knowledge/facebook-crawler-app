@@ -1,11 +1,18 @@
-"""The services of one running app, built once from the data folder."""
+"""The services of one running app, built once from the data folder.
+
+The app no longer crawls: it writes requests into the database and makes sure a background
+worker runs to serve them (`WorkerStarter`).
+"""
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
+import logging
 import platform
-from dataclasses import dataclass
-from pathlib import Path
-from uuid import UUID
+import time
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
 
 from fbcrawler.api.operations import OperationManager
 from fbcrawler.core.adapters.browser.runtime import BrowserRuntime
@@ -17,13 +24,17 @@ from fbcrawler.core.adapters.database.profiles import ProfileRepository
 from fbcrawler.core.adapters.database.reports import ReportRepository
 from fbcrawler.core.adapters.database.runs import RunRepository
 from fbcrawler.core.adapters.database.targets import TargetRepository
+from fbcrawler.core.adapters.database.work import WorkRepository
 from fbcrawler.core.adapters.session_store import SessionStore
-from fbcrawler.core.application.crawl import GroupCrawler
-from fbcrawler.core.application.queue import CrawlQueue
+from fbcrawler.core.adapters.worker_process import ProcessStarter, WorkerStarter
 from fbcrawler.core.application.sessions import SessionService
-from fbcrawler.core.application.worker import Crawler
 from fbcrawler.core.config.paths import Paths
 from fbcrawler.core.config.settings import SettingsStore
+
+log = logging.getLogger(__name__)
+
+WATCH_SECONDS = 5.0  # how often the app looks for requests nobody serves
+RESTART_SECONDS = 30.0  # the least time between two starts of the worker by the watch
 
 
 @dataclass
@@ -40,29 +51,62 @@ class Services:
     reports: ReportRepository
     runtime: BrowserRuntime
     sessions: SessionService
-    queue: CrawlQueue
+    work: WorkRepository
+    starter: WorkerStarter
     operations: OperationManager
     database_problem: str | None = None  # why a planned move of the data did not happen
+    watch_seconds: float = WATCH_SECONDS
+    restart_seconds: float = RESTART_SECONDS
+    _watch: asyncio.Task[None] | None = field(default=None, repr=False)
+    _started_at: float | None = field(default=None, repr=False)  # monotonic, last worker start
 
     async def start(self) -> None:
-        """Close what a crash left open, then bring the sessions in line with the disk.
+        """Close what a dead worker or an old app left open, then bring the sessions in line
+        with the disk, and keep watching for requests nobody serves.
 
-        Only the process that holds `app.lock` may call this: it ends every unfinished run.
+        Only the process that holds `app.lock` may call this. A visit whose hold is alive is
+        left alone: it belongs to a worker that still runs.
         """
         await self.profiles.ensure_default(self.settings.load().limits)
-        await self.runs.interrupt_unfinished()
+        await self.work.expire(datetime.now(UTC))
         await self.sessions.start()
+        if self._watch is None or self._watch.done():
+            self._watch = asyncio.get_running_loop().create_task(self._watching())
+
+    def wake_worker(self) -> None:
+        """Make sure a worker runs now. Raises WorkerStartError; the requests stay."""
+        self._started_at = time.monotonic()
+        self.starter.ensure()
+
+    async def _watching(self) -> None:
+        while True:
+            await asyncio.sleep(self.watch_seconds)
+            try:
+                if not await self.work.needs_worker(datetime.now(UTC)):
+                    continue
+                last = self._started_at
+                if last is not None and time.monotonic() - last < self.restart_seconds:
+                    continue
+                self.wake_worker()
+            except Exception as error:  # noqa: BLE001 - the watch must outlive one bad look
+                log.warning("Worker watch failed: %s", type(error).__name__)
 
     async def close(self) -> None:
+        """End what the app itself does; a visit of the worker goes on."""
+        watch, self._watch = self._watch, None
+        if watch is not None:
+            watch.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await watch
         await self.operations.cancel_all()
-        await self.queue.close()
+        await self.starter.close()
         bind = self.database.kw.get("bind")
         if bind is not None:
             bind.dispose()
 
 
-def build_services(paths: Paths, crawler: Crawler | None = None) -> Services:
-    """Open the database and make the services; `crawler` is replaced only by tests.
+def build_services(paths: Paths, starter: WorkerStarter | None = None) -> Services:
+    """Open the database and make the services; `starter` is replaced only by tests.
 
     Raises SettingsError, DatabaseOpenError, UnsupportedDatabaseError, SchemaMismatchError or UpgradeError.
     """
@@ -78,21 +122,8 @@ def build_services(paths: Paths, crawler: Crawler | None = None) -> Services:
     reports = ReportRepository(database)
     runtime = BrowserRuntime(paths, browser_path=lambda: settings.load().browser_path)
     sessions = SessionService(paths, runtime, store, accounts, targets)
-
-    async def profile_dir(target_id: UUID) -> Path | None:
-        target = await targets.get(target_id)
-        if target is None or target.session_id is None:
-            return None
-        stored = store.get(target.session_id)
-        return None if stored is None else store.folder(stored.id) / stored.browser_dir
-
-    queue = CrawlQueue(
-        crawler or GroupCrawler(runtime, sessions, targets, content, runs),
-        settings,
-        profile_dir,
-        profiles.limits_of,
-    )
     return Services(
         paths, settings, database, store, accounts, targets, profiles, runs, content, reports,
-        runtime, sessions, queue, OperationManager(), database_problem,
+        runtime, sessions, WorkRepository(database), starter or ProcessStarter(paths),
+        OperationManager(), database_problem,
     )  # fmt: skip

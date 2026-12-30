@@ -250,19 +250,37 @@ class QueueCurrentOut(BaseModel):
     stopping: bool
 
 
+class RunningOut(QueueCurrentOut):
+    session_name: str
+
+
 class QueueWaitingOut(BaseModel):
     target_id: UUID
     group_name: str
 
 
+class ProblemOut(BaseModel):
+    code: str
+    message: str
+
+
 class QueueOut(BaseModel):
-    current: QueueCurrentOut | None
+    running: list[RunningOut]
     waiting: list[QueueWaitingOut]
-    halted_reason: str | None
+    paused: bool
+    problem: ProblemOut | None
+    worker_seen: bool  # the worker was seen in the last 30 seconds
+    current: QueueCurrentOut | None  # the first of `running`; kept for the old screens
+    halted_reason: str | None  # the message of `problem`; kept for the old screens
 
 
 class StopBody(BaseModel):
-    all: bool = False
+    all: bool = False  # stop everything and clear the waiting
+    target_id: UUID | None = None  # stop this group only
+
+
+class PauseBody(BaseModel):
+    paused: bool
 
 
 # -- system -------------------------------------------------------------------------------
@@ -272,12 +290,14 @@ class SystemUpdate(BaseModel):
     browser_path: str | None
     headed_crawl: bool
     log_days: int | None = Field(default=None, ge=1, le=3650)
+    max_browsers: int | None = Field(default=None, ge=1, le=10)
 
 
 class SystemOut(BaseModel):
     browser_path: str | None
     headed_crawl: bool
     log_days: int
+    max_browsers: int
     data_dir: str
     database_kind: str
     database_path: str | None

@@ -32,6 +32,7 @@ from fbcrawler.core.domain.observations import (
     PostDraft,
 )
 from fbcrawler.core.domain.results import RunResult
+from tests.support.worker import InProcessStarter
 
 ROOT = Path(__file__).resolve().parents[2]
 TOKEN = "ui-test-token-0123456789abcdef"
@@ -153,6 +154,10 @@ class LiveApp:
         await runs.finish(run_id)
         return run_id
 
+    async def request(self, target_ids: list[UUID]) -> None:
+        """Ask for groups as "Chạy ngay" does; the app's watch starts the worker."""
+        await self.services.work.request(target_ids, datetime.now(UTC))
+
     def stop_server(self) -> None:
         self.server.should_exit = True
         self.thread.join(timeout=10)
@@ -171,7 +176,12 @@ def web_dist() -> Path:
 @pytest.fixture
 async def app_page(tmp_path: Path, web_dist: Path) -> AsyncIterator[LiveApp]:
     crawler = DrivenCrawler()
-    services = build_services(Paths.create(tmp_path / "data"), crawler=crawler)
+    starter = InProcessStarter(crawler)
+    services = build_services(Paths.create(tmp_path / "data"), starter)
+    starter.attach(services)
+    # Requests made by a test go straight to the database: the watch starts the worker soon.
+    services.watch_seconds = 0.05
+    services.restart_seconds = 0.5
     settings = services.settings.load()
     services.settings.save(
         AppSettings(**{**settings.__dict__, "browser_path": "/opt/browser/chrome"})

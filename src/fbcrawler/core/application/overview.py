@@ -9,6 +9,7 @@ from uuid import UUID
 
 from fbcrawler.core.adapters.database.runs import RunView
 from fbcrawler.core.adapters.database.targets import Target
+from fbcrawler.core.adapters.database.work import Problem
 from fbcrawler.core.application.sessions import SessionView
 from fbcrawler.core.domain.results import RunResult
 
@@ -17,6 +18,8 @@ LOW_DISK_BYTES = 1_000_000_000
 # Reasons that already show as a session or browser item.
 _COVERED = frozenset({"LOGIN_REQUIRED", "CHALLENGED", "SESSION_MISSING", "BROWSER_FAILED"})
 _FEED = "DISCOVER"
+_BROWSER_FAILED = "BROWSER_FAILED"
+WORKER = "Chạy ngầm"
 
 
 @dataclass(frozen=True)
@@ -44,9 +47,10 @@ def _any_step_reason(run: RunView | None, reason: str) -> bool:
 def attention(
     *,
     browser_path: str | None,
-    halted_reason: str | None,
-    halted_by_browser: bool,
+    problem: Problem | None,
     skipped: Collection[UUID],
+    interrupted: Collection[UUID],
+    worker_failure: str | None,
     sessions: Sequence[SessionView],
     targets: Sequence[Target],
     latest: Mapping[UUID, RunView],
@@ -58,14 +62,15 @@ def attention(
         items.append(
             Attention("BROWSER_NOT_SET", "Trình duyệt", "Chưa chọn trình duyệt để chạy nhóm")
         )
-    if (halted_reason is not None and halted_by_browser) or any(
-        _any_step_reason(latest.get(t.id), "BROWSER_FAILED") for t in enabled
-    ):
+    by_browser = problem is not None and problem.code == _BROWSER_FAILED
+    if by_browser or any(_any_step_reason(latest.get(t.id), _BROWSER_FAILED) for t in enabled):
         items.append(
             Attention("BROWSER_FAILED", "Trình duyệt", "Không mở được trình duyệt đã chọn")
         )
-    if halted_reason is not None and not halted_by_browser:
-        items.append(Attention("QUEUE_HALTED", "Hàng chờ", f"Hàng chờ đã dừng: {halted_reason}"))
+    if problem is not None and not by_browser:
+        items.append(Attention("QUEUE_HALTED", WORKER, f"Chạy ngầm đã dừng: {problem.text}"))
+    if worker_failure is not None:
+        items.append(Attention("WORKER_FAILED", WORKER, worker_failure))
     for code, status, what in (
         ("SESSION_LOGIN", "LOGIN_REQUIRED", "cần đăng nhập lại"),
         ("SESSION_CHALLENGED", "CHALLENGED", "cần xác minh"),
@@ -83,6 +88,10 @@ def attention(
         if t.id in skipped:
             detail = "Không đọc được cấu hình của nhóm nên lượt vừa rồi bị bỏ qua; hãy chạy lại"
             items.append(Attention("GROUP_SKIPPED", t.name, detail, t.id))
+    for t in enabled:
+        if t.id in interrupted:
+            detail = "Lượt chạy bị ngắt 3 lần liên tiếp nên app ngừng thử; hãy chạy lại"
+            items.append(Attention("GROUP_INTERRUPTED", t.name, detail, t.id))
     for t in enabled:
         run = latest.get(t.id)
         reason = _feed_failure(run)

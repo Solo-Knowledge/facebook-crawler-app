@@ -8,6 +8,7 @@ import sys
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
@@ -16,6 +17,7 @@ import httpx
 import pytest
 
 from fbcrawler.api import cli
+from fbcrawler.api.operations import Outcome
 from fbcrawler.api.services import Services, build_services
 from fbcrawler.core.adapters.database.engine import UpgradeError, open_database
 from fbcrawler.core.adapters.database.runs import RunRepository
@@ -29,8 +31,9 @@ from fbcrawler.core.domain.results import RunResult
 from fbcrawler.desktop import app
 from fbcrawler.desktop.app import run
 from fbcrawler.desktop.shell import TITLE, own_window
+from tests.support.worker import InProcessStarter
 
-CLOSE_QUESTION = "Đang crawl. Đóng app sẽ dừng lượt đang chạy; bài đã đọc vẫn được giữ. Đóng app?"
+CLOSE_QUESTION = "Đang đăng nhập hoặc kiểm tra session. Đóng app sẽ hủy thao tác này. Đóng app?"
 IN_BROWSER = "App đang chạy trong trình duyệt. Bấm OK để tắt app."
 
 
@@ -123,15 +126,31 @@ class Started:
     loop: list[asyncio.AbstractEventLoop] = field(default_factory=list)
 
     def queue(self, target_id: UUID) -> None:
-        """Queue a group on the server's own loop and wait until its post is saved."""
+        """Ask for a group on the server's own loop and wait until its post is saved."""
         services = self.crawler.services
         assert services is not None and self.loop
 
         async def add() -> int:
-            return services.queue.add([target_id])
+            added = await services.work.request([target_id], datetime.now(UTC))
+            services.wake_worker()
+            return added
 
         assert asyncio.run_coroutine_threadsafe(add(), self.loop[0]).result(10) == 1
         assert self.crawler.saved.wait(10)
+
+    def login(self) -> None:
+        """Start a login that never ends, on the server's own loop."""
+        services = self.crawler.services
+        assert services is not None and self.loop
+
+        async def forever() -> Outcome:
+            await asyncio.Event().wait()
+            raise AssertionError("unreachable")
+
+        async def start() -> None:
+            services.operations.start("login", "s", None, forever)
+
+        asyncio.run_coroutine_threadsafe(start(), self.loop[0]).result(10)
 
 
 @pytest.fixture
@@ -143,7 +162,9 @@ def started(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Started:
     state = Started(SavingCrawler())
 
     def build(paths: Paths) -> Services:
-        services = build_services(paths, crawler=state.crawler)
+        starter = InProcessStarter(state.crawler)
+        services = build_services(paths, starter)
+        starter.attach(services)
         state.crawler.services = services
         start = services.start
 
@@ -238,19 +259,23 @@ def test_window_shows_the_address_and_closing_stops_the_server(
         httpx.get(address)
 
 
-def test_closing_during_a_crawl_asks_and_no_keeps_the_window(started: Started, data: Path) -> None:
+def test_closing_during_a_crawl_does_not_ask(started: Started, data: Path) -> None:
     target_id = add_group(data)
-    shell = FakeShell(answers=[False, True], during=lambda url: started.queue(target_id))
+    shell = FakeShell(during=lambda url: started.queue(target_id))
+    assert run(["--data", str(data)], shell) == 0
+    assert [kind for kind, _ in shell.calls] == ["show"]  # the crawl belongs to the worker
+    (view,) = runs_of(data)
+    assert view.id == started.crawler.run_id
+    assert posts_of(data, view.id) == 1
+    assert lock_is_free(data)
+
+
+def test_closing_during_a_login_asks(started: Started, data: Path) -> None:
+    shell = FakeShell(answers=[False, True], during=lambda url: started.login())
     assert run(["--data", str(data)], shell) == 0
     asked = [text for kind, text in shell.calls if kind == "confirm"]
     assert asked == [CLOSE_QUESTION, CLOSE_QUESTION]
     assert ("kept", "") in shell.calls  # the first "no" kept the window open
-    # "Yes" stopped the run the normal way: recorded as stopped, its post kept.
-    (view,) = runs_of(data)
-    assert view.id == started.crawler.run_id
-    assert view.finished_at is not None
-    assert [step.result for step in view.steps] == [RunResult.STOPPED]
-    assert posts_of(data, view.id) == 1
     assert lock_is_free(data)
 
 
@@ -397,24 +422,19 @@ def test_unknown_argument_is_a_message() -> None:
 
 
 def test_without_window_support_the_browser_opens_until_ok(started: Started, data: Path) -> None:
-    target_id = add_group(data)
-    shell = FakeShell(
-        window=False, answers=[False, True], during=lambda u: started.queue(target_id)
-    )
+    shell = FakeShell(window=False, answers=[False, True], during=lambda u: started.login())
     assert run(["--data", str(data)], shell) == 0
     kinds = [kind for kind, _ in shell.calls]
     assert "show" not in kinds
     assert "WebView2" in shell.calls[0][1] and shell.calls[0][0] == "message"
     assert shell.calls[1][0] == "browser" and "/open?token=" in shell.calls[1][1]
-    # OK, "no", OK, "yes": the app ends only after the same question about the crawl.
+    # OK, "no", OK, "yes": the app ends only after the same question about the login.
     assert shell.calls[2:] == [
         ("message", IN_BROWSER),
         ("confirm", CLOSE_QUESTION),
         ("message", IN_BROWSER),
         ("confirm", CLOSE_QUESTION),
     ]
-    (view,) = runs_of(data)
-    assert [step.result for step in view.steps] == [RunResult.STOPPED]
     assert lock_is_free(data)
 
 

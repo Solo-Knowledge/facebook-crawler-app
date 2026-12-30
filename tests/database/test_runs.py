@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from uuid import uuid4
 
 from fbcrawler.core.adapters.database.engine import SessionFactory
-from fbcrawler.core.adapters.database.runs import RunRepository
+from fbcrawler.core.adapters.database.runs import RunRepository, close_open_runs
 from fbcrawler.core.adapters.database.targets import TargetRepository
+from fbcrawler.core.adapters.database.unit import transact
 from fbcrawler.core.domain.groups import GroupInfo
 from fbcrawler.core.domain.results import RunResult
 
@@ -78,7 +80,14 @@ async def test_list_is_newest_first_and_limited(database: SessionFactory) -> Non
     assert [v.id for v in await runs.list(limit=2)] == ids[:0:-1]
 
 
-async def test_interrupt_unfinished(database: SessionFactory) -> None:
+async def close_all(database: SessionFactory) -> int:
+    now = datetime.now(UTC)
+    return await transact(
+        database, lambda s: close_open_runs(s, None, "APP_CLOSED", now), write=True
+    )
+
+
+async def test_close_open_runs(database: SessionFactory) -> None:
     runs, target = await one_target(database)
     finished = await runs.start(target.id, uuid4(), {}, session_name="Tài khoản")  # type: ignore[attr-defined]
     step = await runs.start_step(finished, "DISCOVER")
@@ -88,7 +97,7 @@ async def test_interrupt_unfinished(database: SessionFactory) -> None:
 
     cut = await runs.start(target.id, uuid4(), {}, session_name="Tài khoản")  # type: ignore[attr-defined]
     await runs.start_step(cut, "DISCOVER")
-    assert await runs.interrupt_unfinished() == 1
+    assert await close_all(database) == 1
 
     after = await runs.get(cut)
     assert after is not None
@@ -96,4 +105,4 @@ async def test_interrupt_unfinished(database: SessionFactory) -> None:
     assert [s.result for s in after.steps] == [RunResult.INTERRUPTED]
     assert after.steps[0].reason == "APP_CLOSED"
     assert await runs.get(finished) == before
-    assert await runs.interrupt_unfinished() == 0
+    assert await close_all(database) == 0

@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import socket
+import time
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
@@ -19,6 +22,7 @@ from fbcrawler.core.application.crawl import CrawlProgress
 from fbcrawler.core.config.paths import Paths
 from fbcrawler.core.config.settings import CrawlLimits
 from fbcrawler.core.domain.groups import GroupInfo
+from tests.support.worker import InProcessStarter
 
 TOKEN = "server-token-0123456789abcdef"
 
@@ -62,14 +66,18 @@ class Recorder:
         assert self.loop is not None
 
         async def inside() -> Any:
-            return work()
+            result = work()
+            return await result if inspect.isawaitable(result) else result
 
         return asyncio.run_coroutine_threadsafe(inside(), self.loop).result(10)
 
 
 @pytest.fixture
 def recorder(tmp_path: Path) -> Recorder:
-    return Recorder(build_services(Paths.create(tmp_path / "data"), crawler=WaitingCrawler()))
+    starter = InProcessStarter(WaitingCrawler())
+    services = build_services(Paths.create(tmp_path / "data"), starter)
+    starter.attach(services)
+    return Recorder(services)
 
 
 def test_start_serves_on_loopback_and_needs_the_token(recorder: Recorder, tmp_path: Path) -> None:
@@ -93,7 +101,8 @@ def test_start_serves_on_loopback_and_needs_the_token(recorder: Recorder, tmp_pa
         httpx.get(f"{base}/api/queue")
 
 
-def test_a_running_crawl_counts_as_working(recorder: Recorder, tmp_path: Path) -> None:
+def test_a_running_crawl_does_not_count_as_working(recorder: Recorder, tmp_path: Path) -> None:
+    """The crawl belongs to the worker, which goes on after the app closes."""
     targets = recorder.services.targets
 
     async def add_group() -> UUID:
@@ -107,8 +116,19 @@ def test_a_running_crawl_counts_as_working(recorder: Recorder, tmp_path: Path) -
     server.start()
     try:
         assert not server.is_working()
-        recorder.call(lambda: recorder.services.queue.add([target_id]))
-        assert server.is_working()
+        services = recorder.services
+        assert recorder.call(lambda: services.work.request([target_id], datetime.now(UTC))) == 1
+        recorder.call(services.wake_worker)
+
+        def running() -> bool:
+            snapshot = recorder.call(lambda: services.work.snapshot(datetime.now(UTC)))
+            return bool(snapshot.running)
+
+        deadline = time.monotonic() + 10
+        while not running():
+            assert time.monotonic() < deadline, "the worker did not start the group"
+            time.sleep(0.02)
+        assert not server.is_working()
     finally:
         server.stop()
     assert not server.is_working()

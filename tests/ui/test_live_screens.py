@@ -295,10 +295,10 @@ async def test_stop_failure_shows_the_api_message(
     await goto(live, "Lượt chạy")
     await expect(page.get_by_role("region", name="Đang chạy")).to_contain_text("32/50")
 
-    async def refuse() -> None:
+    async def refuse(target_ids: object, now: object) -> None:
         raise ApiError(409, "QUEUE_BUSY", "Không dừng được lúc này")
 
-    monkeypatch.setattr(live.services.queue, "stop_current", refuse)
+    monkeypatch.setattr(live.services.work, "stop", refuse)
     await page.get_by_role("button", name="Dừng nhóm đang chạy").click()
     await expect(page.get_by_role("alert")).to_contain_text("Không dừng được lúc này")
 

@@ -7,11 +7,13 @@ from uuid import UUID, uuid4
 
 from fbcrawler.core.adapters.database.runs import RunView, StepView
 from fbcrawler.core.adapters.database.targets import Target
+from fbcrawler.core.adapters.database.work import Problem
 from fbcrawler.core.application.overview import LOW_DISK_BYTES, Attention, attention
 from fbcrawler.core.application.sessions import SessionView
 from fbcrawler.core.domain.results import RunResult
 
 NOW = datetime(2026, 12, 29, tzinfo=UTC)
+BROKEN = Problem("BROWSER_FAILED", "x")
 ENOUGH = LOW_DISK_BYTES
 
 
@@ -37,9 +39,10 @@ def codes(items: list[Attention]) -> list[str]:
 def check(**given: object) -> list[Attention]:
     base: dict[str, object] = {
         "browser_path": "/b",
-        "halted_reason": None,
-        "halted_by_browser": True,
+        "problem": None,
         "skipped": frozenset(),
+        "interrupted": frozenset(),
+        "worker_failure": None,
         "sessions": [],
         "targets": [],
         "latest": {},
@@ -63,10 +66,10 @@ def test_browser_failed_from_halt_or_latest_run_is_one_item() -> None:
     s = session()
     t1, t2 = target(s.id), target(s.id, name="B")
     latest = {t1.id: run(t1.id, RunResult.FAILED, "BROWSER_FAILED")}
-    assert codes(check(halted_reason="x", sessions=[s], targets=[t1, t2])) == ["BROWSER_FAILED"]
+    assert codes(check(problem=BROKEN, sessions=[s], targets=[t1, t2])) == ["BROWSER_FAILED"]
     assert codes(check(sessions=[s], targets=[t1], latest=latest)) == ["BROWSER_FAILED"]
     both = {**latest, t2.id: run(t2.id, RunResult.FAILED, "BROWSER_FAILED")}
-    assert codes(check(halted_reason="x", sessions=[s], targets=[t1, t2], latest=both)) == [
+    assert codes(check(problem=BROKEN, sessions=[s], targets=[t1, t2], latest=both)) == [
         "BROWSER_FAILED"
     ]
 
@@ -150,7 +153,7 @@ def test_order_is_fixed() -> None:
     failed = target(a.id, name="F")
     items = check(
         browser_path=None,
-        halted_reason="x",
+        problem=BROKEN,
         sessions=[b, a],
         targets=[t, failed],
         latest={failed.id: run(failed.id, RunResult.FAILED, "UNEXPECTED_ERROR")},
@@ -176,6 +179,23 @@ def test_a_group_skipped_for_its_limits_is_named_and_the_browser_is_not_blamed()
 
 
 def test_a_halt_that_is_not_the_browser_is_told_with_its_reason() -> None:
-    items = check(halted_reason="File cấu hình hỏng", halted_by_browser=False)
+    items = check(problem=Problem("SETTINGS", "File cấu hình hỏng"))
     assert codes(items) == ["QUEUE_HALTED"]
+    assert items[0].subject == "Chạy ngầm"
     assert "File cấu hình hỏng" in items[0].detail
+
+
+def test_a_group_given_up_after_three_interruptions_is_named() -> None:
+    s = session()
+    t, off = target(s.id), target(s.id, enabled=False)
+    items = check(sessions=[s], targets=[t, off], interrupted=frozenset({t.id, off.id}))
+    assert codes(items) == ["GROUP_INTERRUPTED"]
+    assert (items[0].subject, items[0].target_id) == (t.name, t.id)
+    detail = "Lượt chạy bị ngắt 3 lần liên tiếp nên app ngừng thử; hãy chạy lại"
+    assert items[0].detail == detail
+
+
+def test_a_worker_that_could_not_open_its_data_is_told() -> None:
+    items = check(worker_failure="Không mở được dữ liệu")
+    assert codes(items) == ["WORKER_FAILED"]
+    assert (items[0].subject, items[0].detail) == ("Chạy ngầm", "Không mở được dữ liệu")

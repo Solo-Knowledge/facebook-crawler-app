@@ -140,7 +140,7 @@ async def test_running_group_has_a_stop_button(app_page: LiveApp) -> None:
     await live.services.sessions.start()
     page = await open_overview(live)
     await expect(page.get_by_text("Không có nhóm nào đang chạy")).to_be_visible()
-    live.services.queue.add([target])
+    await live.request([target])
     await expect(page.get_by_text("Nhóm một · Đang đọc bài: 32/50 bài")).to_be_visible()
     await page.get_by_role("button", name="Dừng nhóm đang chạy").click()
     await expect(page.get_by_text("Không có nhóm nào đang chạy")).to_be_visible()
