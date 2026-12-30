@@ -43,8 +43,7 @@ class Site:
             await serve(context, url, html, logged_in=self.logged_in)
 
 
-@pytest.fixture
-def site(monkeypatch: pytest.MonkeyPatch) -> Site:
+def default_site() -> Site:
     site = Site()
     site.pages[HOME] = "<html><body>Trang chủ giả</body></html>"
     for group, ids in (("123", (1, 2, 3)), ("456", (4, 5))):
@@ -52,7 +51,11 @@ def site(monkeypatch: pytest.MonkeyPatch) -> Site:
         for post_id in ids:
             url = f"https://www.facebook.com/groups/{group}/posts/{post_id}/"
             site.pages[url] = post_html(group, post_id)
+    return site
 
+
+def give_site_to_browsers(site: Site, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make every browser the runtime opens show `site`."""
     real_open = BrowserRuntime.open
 
     async def open_on_fake_site(
@@ -64,4 +67,10 @@ def site(monkeypatch: pytest.MonkeyPatch) -> Site:
         return ref
 
     monkeypatch.setattr(BrowserRuntime, "open", open_on_fake_site)
+
+
+@pytest.fixture
+def site(monkeypatch: pytest.MonkeyPatch) -> Site:
+    site = default_site()
+    give_site_to_browsers(site, monkeypatch)
     return site

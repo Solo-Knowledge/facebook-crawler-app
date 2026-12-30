@@ -45,6 +45,7 @@ def test_core_never_imports_the_api() -> None:
         for module in imported_modules(path):
             assert not module.startswith("fbcrawler.api"), f"{path.name}: {module}"
             assert not module.startswith("fbcrawler.desktop"), f"{path.name}: {module}"
+            assert not module.startswith("fbcrawler.worker"), f"{path.name}: {module}"
             assert module.split(".")[0] != "webview", f"{path.name}: {module}"
             assert module.split(".")[0] not in ("fastapi", "uvicorn", "starlette"), (
                 f"{path.name}: {module}"
