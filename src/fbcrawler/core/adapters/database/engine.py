@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from fbcrawler.core.adapters.database import migrations
 from fbcrawler.core.adapters.database.models import AppMetadata, Base
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 BUSY_TIMEOUT_MS = 5000
 SQLITE_DRIVERS = frozenset({"sqlite", "sqlite+pysqlite"})
 

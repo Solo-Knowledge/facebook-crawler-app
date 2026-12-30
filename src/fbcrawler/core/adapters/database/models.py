@@ -313,3 +313,45 @@ class CrawlProfile(Base):
     limits: Mapped[dict[str, object]] = mapped_column(JSON, nullable=False)
     is_default: Mapped[bool] = mapped_column(Boolean, nullable=False)
     created_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False)
+
+
+class TargetWork(Base):
+    """A request to visit a group and who holds it right now (one row per group)."""
+
+    __tablename__ = "target_work"
+
+    target_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("crawl_targets.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    requested_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
+    stop_requested: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=false(), nullable=False
+    )
+    holder: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
+    hold_until: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
+    started_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
+    run_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
+    progress: Mapped[dict[str, object] | None] = mapped_column(JSON, nullable=True)
+    interrupted_count: Mapped[int] = mapped_column(
+        Integer, default=0, server_default="0", nullable=False
+    )
+    skipped: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=false(), nullable=False
+    )
+
+
+class WorkerState(Base):
+    """The single row (id = 1) that tells the app how the background worker is doing."""
+
+    __tablename__ = "worker_state"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    paused: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=false(), nullable=False
+    )
+    last_seen_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
+    last_task_wake_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
+    problem_code: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    problem_text: Mapped[str | None] = mapped_column(String(500), nullable=True)
