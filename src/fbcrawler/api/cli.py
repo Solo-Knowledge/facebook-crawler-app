@@ -27,6 +27,7 @@ from fbcrawler.api.server import (
 from fbcrawler.api.services import Services, build_services
 from fbcrawler.api.web_build import WebBuildError, ensure_web_built
 from fbcrawler.core.adapters.database.engine import (
+    DatabaseOpenError,
     SchemaMismatchError,
     UnsupportedDatabaseError,
     UpgradeError,
@@ -138,6 +139,7 @@ def open_app(
     except (
         WebBuildError,
         SettingsError,
+        DatabaseOpenError,
         SchemaMismatchError,
         UnsupportedDatabaseError,
         UpgradeError,

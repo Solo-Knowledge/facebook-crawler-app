@@ -38,7 +38,8 @@ export function PostTables({ report }: { report: Report }) {
           </>
         }
       >
-        {report.days.map((d) => (
+        {/* Newest first; the API keeps the days in time order. */}
+        {[...report.days].reverse().map((d) => (
           <tr key={d.day}>
             <td>{formatDay(d.day)}</td>
             <CountCells counts={d.counts} />

@@ -6,7 +6,6 @@ import asyncio
 import contextlib
 import ctypes
 import os
-import re
 import signal
 import subprocess
 import sys
@@ -14,7 +13,6 @@ import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from uuid import UUID
 
 from fbcrawler.core.adapters.browser.profile_lock import SessionBusyError
@@ -38,7 +36,6 @@ PROFILE = Profile(
 MAX_GROUPS = 3
 
 _SESSION_LOST = ("LOGIN_REQUIRED", "CHALLENGED")
-_DRIVE_REMOTE = 4
 
 
 @dataclass(frozen=True)
@@ -114,21 +111,6 @@ def boot_id() -> str:
     uptime = ctypes.windll.kernel32.GetTickCount64
     uptime.restype = ctypes.c_uint64
     return boot_id_at(datetime.now(UTC), uptime())
-
-
-def _drive_type(root: str) -> int:
-    if sys.platform != "win32":
-        return 0
-    return int(ctypes.windll.kernel32.GetDriveTypeW(root))
-
-
-def is_network_path(path: Path) -> bool:
-    """Whether the path is on a share, which a task run after logout cannot see."""
-    text = str(path)
-    if text.startswith(("\\\\", "//")):
-        return True
-    drive = re.match(r"[A-Za-z]:", text)
-    return drive is not None and _drive_type(f"{drive[0]}\\") == _DRIVE_REMOTE
 
 
 def _descendants() -> list[int]:

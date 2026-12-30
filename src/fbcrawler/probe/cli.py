@@ -21,6 +21,7 @@ from fbcrawler.core.adapters.browser.login import interactive_login
 from fbcrawler.core.adapters.browser.profile_lock import SessionBusyError
 from fbcrawler.core.adapters.browser.runtime import BrowserRuntime
 from fbcrawler.core.adapters.browser.session import check_session
+from fbcrawler.core.adapters.disk import is_network_path
 from fbcrawler.core.config.paths import Paths
 from fbcrawler.probe.report import (
     InputError,
@@ -37,7 +38,6 @@ from fbcrawler.probe.runner import (
     ProbeConfig,
     empty_run,
     end_process_tree,
-    is_network_path,
     probe_config,
     run_probe,
 )

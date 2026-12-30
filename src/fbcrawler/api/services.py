@@ -11,7 +11,8 @@ from fbcrawler.api.operations import OperationManager
 from fbcrawler.core.adapters.browser.runtime import BrowserRuntime
 from fbcrawler.core.adapters.database.accounts import AccountRepository
 from fbcrawler.core.adapters.database.content import ContentRepository
-from fbcrawler.core.adapters.database.engine import SessionFactory, open_database
+from fbcrawler.core.adapters.database.engine import SessionFactory
+from fbcrawler.core.adapters.database.location import open_configured
 from fbcrawler.core.adapters.database.profiles import ProfileRepository
 from fbcrawler.core.adapters.database.reports import ReportRepository
 from fbcrawler.core.adapters.database.runs import RunRepository
@@ -40,6 +41,7 @@ class Services:
     sessions: SessionService
     queue: CrawlQueue
     operations: OperationManager
+    database_problem: str | None = None  # why a planned move of the data did not happen
 
     async def start(self) -> None:
         """Close what a crash left open, then bring the sessions in line with the disk.
@@ -61,11 +63,11 @@ class Services:
 def build_services(paths: Paths, crawler: Crawler | None = None) -> Services:
     """Open the database and make the services; `crawler` is replaced only by tests.
 
-    Raises SettingsError, UnsupportedDatabaseError, SchemaMismatchError or UpgradeError.
+    Raises SettingsError, DatabaseOpenError, UnsupportedDatabaseError, SchemaMismatchError or UpgradeError.
     """
     paths.base.mkdir(parents=True, exist_ok=True)
     settings = SettingsStore(paths)
-    database = open_database(settings.load().database_url)
+    database, database_problem = open_configured(settings)
     store = SessionStore(paths)
     accounts = AccountRepository(database, platform.node() or "local")
     targets = TargetRepository(database)
@@ -91,5 +93,5 @@ def build_services(paths: Paths, crawler: Crawler | None = None) -> Services:
     )
     return Services(
         paths, settings, database, store, accounts, targets, profiles, runs, content, reports,
-        runtime, sessions, queue, OperationManager(),
+        runtime, sessions, queue, OperationManager(), database_problem,
     )  # fmt: skip

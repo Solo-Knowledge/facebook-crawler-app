@@ -25,8 +25,8 @@ App mở trong cửa sổ riêng (dùng Microsoft Edge WebView2 Runtime có sẵ
 
 App dẫn qua bốn bước; mỗi bước chỉ xong khi kiểm tra thật thành công. Có thể đóng giữa chừng và mở lại từ màn hình **Hệ thống**.
 
-1. **Trình duyệt:** chọn Chrome hoặc Edge tìm thấy trên máy (hoặc nhập đường dẫn tới tệp chạy), bấm **Mở thử**. App phải mở được ở cả chế độ có cửa sổ và chế độ ẩn. Chưa chọn trình duyệt thì các nút đăng nhập và chạy bị khóa.
-2. **Session:** thêm session và tự đăng nhập Facebook trong cửa sổ trình duyệt hiện ra, hoặc nhập cookie từ file Netscape hay một thư mục (app kiểm tra từng file; file hỏng không ảnh hưởng file khác).
+1. **Trình duyệt:** chọn Chrome hoặc Edge tìm thấy trên máy (hoặc nhập đường dẫn tới tệp chạy), bấm **Mở thử và lưu**. App mở thử ở cả chế độ có cửa sổ và chế độ ẩn; đạt thì tự lưu và bước này xong. Trình duyệt khác phiên bản với app vẫn dùng được nếu mở thử đạt. Chưa chọn trình duyệt thì các nút đăng nhập và chạy bị khóa.
+2. **Session:** thêm session và tự đăng nhập Facebook trong cửa sổ trình duyệt hiện ra, hoặc nhập cookie từ file Netscape hay một thư mục (chỉ đọc file `.txt`; app kiểm tra từng file và ghi lý do cạnh file không nhập được; file hỏng không ảnh hưởng file khác).
 3. **Nhóm:** thêm ít nhất một nhóm Facebook và gán session. Bước này được tính là xong ngay khi đã có một nhóm.
 4. **Chạy thử** một lượt.
 
@@ -59,7 +59,9 @@ Sau các lượt ở bước 2, 4 và 5:
 3. Xóa thư mục chương trình cũ và giải nén bản mới vào cùng chỗ (hoặc đổi tên thư mục cũ để giữ lại).
 4. Mở lại app.
 
-Dữ liệu (session, nhóm, kết quả đã đọc, cài đặt, nhật ký) nằm ở `%LOCALAPPDATA%\FacebookCrawler`, tách khỏi thư mục chương trình nên thay chương trình không mất dữ liệu. Khi bản mới có cấu trúc dữ liệu mới, app tự nâng cấp file SQLite và **sao lưu file cũ trước** (bản sao nằm cạnh file dữ liệu). Nâng cấp lỗi thì file cũ còn nguyên và app báo rõ. Dữ liệu của phiên bản mới hơn thì bản cũ từ chối mở; hãy dùng bản mới. Đừng xóa hoặc chép thư mục dữ liệu đi nơi khác.
+Dữ liệu (session, nhóm, kết quả đã đọc, cài đặt, nhật ký) nằm ở `%LOCALAPPDATA%\FacebookCrawler`, tách khỏi thư mục chương trình nên thay chương trình không mất dữ liệu. Khi bản mới có cấu trúc dữ liệu mới, app tự nâng cấp file SQLite và **sao lưu file cũ trước** (bản sao nằm cạnh file dữ liệu). Nâng cấp lỗi thì file cũ còn nguyên và app báo rõ. Dữ liệu của phiên bản mới hơn thì bản cũ từ chối mở; hãy dùng bản mới. Đừng tự xóa hoặc chép thư mục dữ liệu đi nơi khác.
+
+Muốn để file SQLite (nhóm, bài, bình luận, lượt chạy) ở ổ khác, vào **Hệ thống**, mục **Nơi lưu dữ liệu**, nhập thư mục mới, bấm **Đổi nơi lưu** rồi đóng và mở lại app. App chép dữ liệu sang lúc mở lại và giữ nguyên file cũ; chuyển không được thì app dùng tiếp file cũ và báo lý do. Session, cài đặt và nhật ký vẫn ở `%LOCALAPPDATA%\FacebookCrawler`. Không dùng được ổ mạng.
 
 ## 7. Gửi lại lỗi mà không gửi thư mục dữ liệu
 

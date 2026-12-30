@@ -36,6 +36,8 @@ uv run --locked python scripts/export_openapi.py  # regenerate web/openapi.json 
 ## Rules
 
 - Every change to the SQLite schema must raise `SCHEMA_VERSION` (`core/adapters/database/engine.py`), add a migration from the previous version, and add a frozen fixture of the old schema in `tests/fixtures/database` with a test that upgrades it keeping the data. Never edit an existing frozen fixture. The app upgrades old files itself and backs them up first; it refuses files from a newer version.
+- The SQLite file may live outside the data folder (`database_url` in `settings.json`). A move is only planned while the app runs (`next_database`) and done at the next start by `core/adapters/database/location.py`, which never changes or removes the old file.
+- A browser version other than Playwright's never blocks anything by itself; only `try_browser` decides whether a browser works.
 - When a feature is implemented, delete its key in `web/src/pending/features.ts` and its sample data in `web/src/pending/samples.ts`, and replace the placeholder with the real screen.
 - The app never calls `fbcli`. Code is ported from `facebook-crawler-cli`, which is frozen at v0.1.15.
 - The repo is public. Never commit `.env`, cookies, connection details or crawled data; fixtures must be synthetic or anonymized.

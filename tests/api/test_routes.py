@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from uuid import UUID, uuid4
 
+import httpx
 import pytest
 
 from fbcrawler.api.routes import system
@@ -298,7 +299,26 @@ async def test_browser_test_records_the_tested_path(
     assert env.services.settings.load().tested_browser is None
     started = await env.client.post("/api/browsers/test", json={"path": "/x/chrome"})
     assert (await wait_for(env, started.json()["id"]))["status"] == "DONE"
-    assert env.services.settings.load().tested_browser == "/x/chrome"
+    saved = env.services.settings.load()
+    assert (saved.browser_path, saved.tested_browser) == ("/x/chrome", "/x/chrome")
+
+
+async def test_a_browser_that_works_is_not_saved_while_a_crawl_uses_another(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def fake_try(path: str) -> str:
+        return "Mở được"
+
+    monkeypatch.setattr(system, "try_browser", fake_try)
+    group = await add_group(env, env.make_session())
+    env.crawler.hold(group)
+    await env.client.post("/api/runs", json={"group_ids": [str(group)]})
+    await asyncio.sleep(0.05)
+    started = await env.client.post("/api/browsers/test", json={"path": "/x/chrome"})
+    ended = await wait_for(env, started.json()["id"])
+    assert ended["status"] == "FAILED" and "chưa lưu" in ended["message"]
+    saved = env.services.settings.load()
+    assert (saved.browser_path, saved.tested_browser) == ("/opt/browser/chrome", None)
 
 
 async def test_spaces_around_a_browser_path_do_not_undo_the_test(
@@ -522,6 +542,31 @@ async def test_system_says_where_the_data_is(env: Env) -> None:
     assert body["database_kind"] == "sqlite"
     assert body["database_path"].endswith("fbcrawler.db")
     assert "sqlite:" not in str(body)
+
+
+async def test_the_data_folder_can_be_planned_and_cancelled(env: Env, tmp_path: Path) -> None:
+    chosen = tmp_path / "khac"
+    planned = await env.client.put("/api/system/database", json={"folder": f'"{chosen}"'})
+    assert planned.status_code == 200
+    assert planned.json()["next_database_path"] == str(chosen / "fbcrawler.db")
+    assert planned.json()["database_path"].startswith(str(env.services.paths.base))
+    # Saving other settings keeps the plan.
+    kept = await env.client.put("/api/system", json=system_body(env, headed_crawl=True))
+    assert kept.json()["next_database_path"] == str(chosen / "fbcrawler.db")
+    cancelled = await env.client.delete("/api/system/database")
+    assert cancelled.json()["next_database_path"] is None
+
+
+async def test_a_data_folder_that_cannot_be_used_is_refused(env: Env, tmp_path: Path) -> None:
+    async def put(folder: str) -> httpx.Response:
+        return await env.client.put("/api/system/database", json={"folder": folder})
+
+    assert_error(await put("tuong/doi"), 409, "BAD_DATA_FOLDER")
+    assert_error(await put(str(env.services.paths.base)), 409, "BAD_DATA_FOLDER")
+    (tmp_path / "co-san").mkdir()
+    (tmp_path / "co-san" / "fbcrawler.db").write_bytes(b"x")
+    assert_error(await put(str(tmp_path / "co-san")), 409, "DATABASE_EXISTS")
+    assert env.services.settings.load().next_database is None
 
 
 async def test_browser_test_is_an_operation(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:

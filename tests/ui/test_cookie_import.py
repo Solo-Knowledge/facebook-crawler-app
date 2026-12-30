@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
+from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
 
 import pytest
-from playwright.async_api import expect
+from playwright.async_api import Page, expect
 
 from fbcrawler.core.application.sessions import ImportOutcome
 from tests.ui.conftest import LiveApp
@@ -87,3 +89,62 @@ async def test_folder_without_txt_says_so_and_sends_nothing(
     await (await chooser.value).set_files(folder)
     await expect(page.get_by_role("alert")).to_contain_text("không có file .txt")
     assert seen == []
+
+
+def slow_import(live: LiveApp):  # type: ignore[no-untyped-def]
+    """Takes a moment, like a real browser, then makes a real session (or refuses)."""
+
+    async def run(text: str) -> ImportOutcome:
+        await asyncio.sleep(0.5)
+        if "bad" in text:
+            return ImportOutcome(False, None, "Cookie đã hết hạn hoặc bị từ chối")
+        session_id = live.make_session(text)
+        await live.services.accounts.sync(live.services.store.list())
+        await live.services.accounts.set_status(session_id, "READY", datetime.now(UTC))
+        return ImportOutcome(True, session_id, "Đã nhập session")
+
+    return run
+
+
+async def choose_folder(page: Page, folder: Path) -> None:
+    async with page.expect_file_chooser() as chooser:
+        await page.get_by_role("button", name="Chọn thư mục").click()
+    await (await chooser.value).set_files(folder)
+
+
+async def test_sessions_of_a_folder_show_up_when_the_import_ends(
+    app_page: LiveApp, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    live, page = app_page, app_page.page
+    monkeypatch.setattr(live.services.sessions, "import_cookies", slow_import(live))
+    folder = tmp_path / "cookies"
+    folder.mkdir()
+    (folder / "a.txt").write_text("111")
+    (folder / "b.txt").write_text("222")
+    (folder / "c.txt").write_text("bad")
+    await open_dialog(live)
+    await choose_folder(page, folder)
+    dialog = page.locator("dialog")
+    await expect(dialog.get_by_role("status")).to_have_text("Đã nhập 2/3 file")
+    rows = page.locator("table[aria-label='Danh sách session'] tbody tr")
+    await expect(rows).to_have_count(2)  # behind the dialog, without closing it
+    assert live.errors == []
+
+
+async def test_a_folder_with_no_usable_cookie_is_an_error_with_the_reason(
+    app_page: LiveApp, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    live, page = app_page, app_page.page
+    monkeypatch.setattr(live.services.sessions, "import_cookies", slow_import(live))
+    folder = tmp_path / "cookies"
+    folder.mkdir()
+    (folder / "a.txt").write_text("bad")
+    (folder / "b.json").write_text("bad")
+    await open_dialog(live)
+    await choose_folder(page, folder)
+    alert = page.locator("dialog").get_by_role("alert")
+    await expect(alert).to_contain_text("Đã nhập 0/1 file. Không có session nào được")
+    await expect(page.locator("dialog")).to_contain_text("Bỏ qua 1 file không phải .txt")
+    await expect(page.get_by_role("list", name="Kết quả nhập")).to_contain_text(
+        "Cookie đã hết hạn"
+    )

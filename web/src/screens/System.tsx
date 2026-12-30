@@ -4,6 +4,7 @@ import { formatBytes } from "../format";
 import { useRoute } from "../route";
 import { useAction, useDisk, useSystem } from "../api/queries";
 import { BrowserPicker } from "../components/BrowserPicker";
+import { DataFolder } from "./DataFolder";
 import { WindowsTask } from "./pending/WindowsTask";
 import { WorkerLimits } from "./pending/WorkerLimits";
 
@@ -175,6 +176,7 @@ export function System() {
               {data.database_path ? `: ${data.database_path}` : ""}
             </dd>
           </dl>
+          <DataFolder system={data} />
         </div>
       )}
     </section>

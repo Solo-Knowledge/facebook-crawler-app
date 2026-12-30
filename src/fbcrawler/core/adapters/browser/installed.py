@@ -34,13 +34,21 @@ class BrowserLaunchError(Exception):
         self.reason = reason
 
     def __str__(self) -> str:
-        return (
+        text = (
             f"{self.reason}. Trình duyệt: {self.path or '(chưa chọn)'}; "
-            f"phiên bản đang dùng: {self.browser_version or 'không rõ'}; "
-            f"phiên bản ứng dụng hỗ trợ: {self.supported_version}. "
-            "Nguyên nhân có thể là phiên bản trình duyệt lệch với phiên bản ứng dụng hỗ trợ; "
-            "hãy chọn trình duyệt khác hoặc cập nhật ứng dụng."
+            f"phiên bản: {self.browser_version or 'không rõ'}. "
         )
+        if self.browser_version and other_version(self.browser_version, self.supported_version):
+            text += (
+                f"App được làm với phiên bản {self.supported_version}; lệch phiên bản có thể là "
+                "nguyên nhân, nhưng không chắc. "
+            )
+        return text + "Hãy thử lại, chọn trình duyệt khác hoặc cập nhật trình duyệt."
+
+
+def other_version(version: str, supported: str) -> bool:
+    """Whether the main version differs; that alone never stops a browser from being used."""
+    return version.split(".")[0] != supported.split(".")[0]
 
 
 @dataclass(frozen=True)
@@ -158,7 +166,7 @@ def find_browsers() -> list[InstalledBrowser]:
 
 
 async def try_browser(path: str) -> str:
-    """Open the browser in headed then headless mode and evaluate a sum in each.
+    """Do in headed then headless mode what a crawl needs: scripts, a click and cookies.
 
     Returns a Vietnamese note on what was tested. Headed is skipped on Linux without a display.
     Raises BrowserLaunchError, naming the failed mode, if any step fails.
@@ -172,8 +180,12 @@ async def try_browser(path: str) -> str:
     for headed, label in modes:
         await _try_mode(path, version, supported, headed=headed, label=label)
     if can_show:
-        return "Mở được trình duyệt này ở cả chế độ có cửa sổ và chế độ ẩn"
-    return "Mở được ở chế độ ẩn; máy không có màn hình nên chưa thử chế độ có cửa sổ"
+        note = "Trình duyệt hoạt động bình thường ở cả chế độ có cửa sổ và chế độ ẩn"
+    else:
+        note = "Mở được ở chế độ ẩn; máy không có màn hình nên chưa thử chế độ có cửa sổ"
+    if version and other_version(version, supported):
+        note += f". Phiên bản {version} khác {supported} của app nhưng vẫn dùng được"
+    return note
 
 
 async def _try_mode(
@@ -192,7 +204,7 @@ async def _try_mode(
                     await page.goto("about:blank")
                     if headed:
                         await _hide_window(context, page)
-                    if await page.evaluate("1 + 1") != 2:
+                    if not await _works(context, page):
                         raise BrowserLaunchError(
                             path,
                             version,
@@ -205,9 +217,23 @@ async def _try_mode(
     except BrowserLaunchError:
         raise
     except Exception as error:
+        # Only the first line: no page is involved here, and the rest is the browser's own log.
+        cause = (str(error).strip().splitlines() or [""])[0][:200]
         raise BrowserLaunchError(
-            path, version, supported, f"Không khởi động được trình duyệt ở chế độ {label}"
+            path,
+            version,
+            supported,
+            f"Trình duyệt không chạy được ở chế độ {label} ({type(error).__name__}: {cause})",
         ) from error
+
+
+async def _works(context: BrowserContext, page: Page) -> bool:
+    """Use the parts of the driver a crawl relies on, without any network."""
+    await page.set_content("<button onclick=\"this.textContent='xong'\">thử</button>")
+    await page.click("button", timeout=10000)
+    await context.add_cookies([{"name": "thu", "value": "1", "url": "https://example.invalid"}])
+    cookies = await context.cookies("https://example.invalid")
+    return await page.inner_text("button") == "xong" and [c["name"] for c in cookies] == ["thu"]
 
 
 async def _hide_window(context: BrowserContext, page: Page) -> None:

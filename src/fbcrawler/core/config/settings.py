@@ -39,6 +39,8 @@ class AppSettings:
     limits: CrawlLimits = field(default_factory=CrawlLimits)
     log_days: int = 90
     tested_browser: str | None = None  # the path that last opened in the browser test
+    next_database: str | None = None  # the file to move the data to at the next start
+    next_database_exists: bool = False  # use the file already there instead of copying
 
     def __post_init__(self) -> None:
         if not 1 <= self.log_days <= 3650:
@@ -74,17 +76,23 @@ class SettingsStore:
             limits = raw.get("limits", {})
             log_days = raw.get("log_days", 90)
             tested = raw.get("tested_browser")
+            following = raw.get("next_database")
+            exists = raw.get("next_database_exists", False)
             if (
                 not isinstance(url, str)
                 or not (browser is None or isinstance(browser, str))
                 or not (tested is None or isinstance(tested, str))
+                or not (following is None or isinstance(following, str))
+                or not isinstance(exists, bool)
                 or not isinstance(headed, bool)
                 or not isinstance(limits, dict)
                 or not _is_int(log_days)
                 or not all(_is_int(v) for v in limits.values())
             ):
                 raise damaged
-            return AppSettings(url, browser, headed, CrawlLimits(**limits), log_days, tested)
+            return AppSettings(
+                url, browser, headed, CrawlLimits(**limits), log_days, tested, following, exists
+            )
         except SettingsError:
             raise
         except (OSError, ValueError, TypeError):

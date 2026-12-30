@@ -301,6 +301,26 @@
         "title": "CookieFile",
         "type": "object"
       },
+      "DatabaseMoveBody": {
+        "properties": {
+          "folder": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Folder",
+            "type": "string"
+          },
+          "use_existing": {
+            "default": false,
+            "title": "Use Existing",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "folder"
+        ],
+        "title": "DatabaseMoveBody",
+        "type": "object"
+      },
       "DayRowOut": {
         "properties": {
           "counts": {
@@ -1633,6 +1653,17 @@
             ],
             "title": "Database Path"
           },
+          "database_problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Database Problem"
+          },
           "headed_crawl": {
             "title": "Headed Crawl",
             "type": "boolean"
@@ -1640,6 +1671,17 @@
           "log_days": {
             "title": "Log Days",
             "type": "integer"
+          },
+          "next_database_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Database Path"
           }
         },
         "required": [
@@ -1648,7 +1690,9 @@
           "log_days",
           "data_dir",
           "database_kind",
-          "database_path"
+          "database_path",
+          "next_database_path",
+          "database_problem"
         ],
         "title": "SystemOut",
         "type": "object"
@@ -2920,6 +2964,61 @@
           }
         },
         "summary": "Put System"
+      }
+    },
+    "/api/system/database": {
+      "delete": {
+        "operationId": "cancel_database_move_api_system_database_delete",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Cancel Database Move"
+      },
+      "put": {
+        "description": "Plan the move of the data file; the next start does it.",
+        "operationId": "put_database_api_system_database_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DatabaseMoveBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Database"
       }
     },
     "/api/system/disk": {

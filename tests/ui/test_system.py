@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 from playwright.async_api import expect
 
 from fbcrawler.api.routes import system
+from fbcrawler.core.adapters.database.engine import open_database
 from tests.ui.conftest import LiveApp
 
 SERVER_LINE = "Kết nối SQL Server, PostgreSQL và MinIO: dành cho bản chạy trên server."
@@ -54,3 +57,36 @@ async def test_log_days_save_and_the_folder_opens(
     await expect(page.get_by_role("alert")).to_have_count(0)
     assert opened == [live.services.paths.logs]
     assert live.errors == []
+
+
+async def test_the_data_folder_is_chosen_here_and_can_be_cancelled(
+    app_page: LiveApp, tmp_path: Path
+) -> None:
+    live, page = app_page, app_page.page
+    await open_system(live)
+    await page.get_by_label("Thư mục mới cho file SQLite").fill(str(tmp_path / "moi"))
+    await page.get_by_role("button", name="Đổi nơi lưu").click()
+    notice = page.get_by_role("status").filter(has_text="Hãy đóng app rồi mở lại")
+    await expect(notice).to_contain_text(str(tmp_path / "moi" / "fbcrawler.db"))
+    await page.get_by_role("button", name="Hủy chuyển").click()
+    await expect(notice).to_have_count(0)
+    await expect(page.get_by_label("Thư mục mới cho file SQLite")).to_be_visible()
+    assert live.services.settings.load().next_database is None
+    assert live.errors == []
+
+
+async def test_a_folder_that_holds_data_asks_before_using_it(
+    app_page: LiveApp, tmp_path: Path
+) -> None:
+    live, page = app_page, app_page.page
+    there = tmp_path / "co-san"
+    there.mkdir()
+    open_database(f"sqlite:///{there / 'fbcrawler.db'}").kw["bind"].dispose()
+    await open_system(live)
+    await page.get_by_label("Thư mục mới cho file SQLite").fill(str(there))
+    await page.get_by_role("button", name="Đổi nơi lưu").click()
+    await page.get_by_role("button", name="Dùng file có sẵn").click()
+    await expect(
+        page.get_by_role("status").filter(has_text="Hãy đóng app rồi mở lại")
+    ).to_be_visible()
+    assert live.services.settings.load().next_database_exists is True

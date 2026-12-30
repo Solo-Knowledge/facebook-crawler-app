@@ -16,6 +16,7 @@ from fbcrawler.api.schemas import (
     BrowserOut,
     BrowsersOut,
     BrowserTestBody,
+    DatabaseMoveBody,
     DiskOut,
     Operation,
     OperationStatus,
@@ -24,6 +25,13 @@ from fbcrawler.api.schemas import (
 )
 from fbcrawler.api.services import Services
 from fbcrawler.core.adapters.browser.installed import find_browsers, supported_version, try_browser
+from fbcrawler.core.adapters.database.location import (
+    DatabaseExistsError,
+    LocationError,
+    database_file,
+    database_size,
+    plan_move,
+)
 from fbcrawler.core.adapters.disk import free_bytes, open_folder, total_bytes, used_bytes
 from fbcrawler.core.config.logs import prune_logs
 from fbcrawler.core.config.settings import AppSettings
@@ -42,7 +50,24 @@ def _system_out(services: Services, settings: AppSettings) -> SystemOut:
         data_dir=str(services.paths.base),
         database_kind=url.get_backend_name(),
         database_path=url.database,
+        next_database_path=settings.next_database,
+        database_problem=services.database_problem,
     )
+
+
+async def _forget_logins(services: Services) -> None:
+    """Get ready for another browser. Raises ApiError while the current one is in use."""
+    # Groups that only wait do not block: a queue halted by a bad browser needs this change.
+    crawling = services.queue.snapshot().current is not None
+    if crawling or services.operations.busy_keys() - {BROWSER_TEST}:
+        raise ApiError(
+            409,
+            "BROWSER_IN_USE",
+            "Đang crawl hoặc đang dùng session; hãy chờ xong hoặc dừng rồi mới đổi trình duyệt",
+        )
+    # Another browser may not hold the logins: every session must be checked again. This
+    # goes first, so that a failure never leaves READY next to a browser nobody checked.
+    await services.accounts.reset_all()
 
 
 @router.get("/system", response_model=SystemOut)
@@ -55,17 +80,7 @@ async def put_system(body: SystemUpdate, services: Svc) -> SystemOut:
     current = services.settings.load()
     browser = (body.browser_path or "").strip() or None
     if browser != current.browser_path:
-        # Groups that only wait do not block: a queue halted by a bad browser needs this change.
-        crawling = services.queue.snapshot().current is not None
-        if crawling or services.operations.busy_keys() - {BROWSER_TEST}:
-            raise ApiError(
-                409,
-                "BROWSER_IN_USE",
-                "Đang crawl hoặc đang dùng session; hãy chờ xong hoặc dừng rồi mới đổi trình duyệt",
-            )
-        # Another browser may not hold the logins: every session must be checked again. This
-        # goes first, so that a failure never leaves READY next to a browser nobody checked.
-        await services.accounts.reset_all()
+        await _forget_logins(services)
     # Read again: a browser test may have ended, and saved its path, during the reset.
     current = services.settings.load()
     updated = replace(
@@ -79,13 +94,45 @@ async def put_system(body: SystemUpdate, services: Svc) -> SystemOut:
     return _system_out(services, updated)
 
 
+@router.put("/system/database", response_model=SystemOut)
+async def put_database(body: DatabaseMoveBody, services: Svc) -> SystemOut:
+    """Plan the move of the data file; the next start does it."""
+    try:
+        target = await asyncio.to_thread(
+            plan_move, services.paths, services.settings.load(), body.folder, body.use_existing
+        )
+    except DatabaseExistsError as error:
+        raise ApiError(409, "DATABASE_EXISTS", str(error)) from None
+    except LocationError as error:
+        raise ApiError(409, "BAD_DATA_FOLDER", str(error)) from None
+    updated = replace(
+        services.settings.load(),
+        next_database=str(target),
+        next_database_exists=body.use_existing,
+    )
+    services.settings.save(updated)
+    services.database_problem = None
+    return _system_out(services, updated)
+
+
+@router.delete("/system/database", response_model=SystemOut)
+async def cancel_database_move(services: Svc) -> SystemOut:
+    updated = replace(services.settings.load(), next_database=None, next_database_exists=False)
+    services.settings.save(updated)
+    return _system_out(services, updated)
+
+
 @router.get("/system/disk", response_model=DiskOut)
 async def get_disk(services: Svc) -> DiskOut:
     base = services.paths.base
+    used = await asyncio.to_thread(used_bytes, base)
+    file = database_file(services.settings.load().database_url)
+    if file is not None and not file.is_relative_to(base):
+        used += await asyncio.to_thread(database_size, file)
     return DiskOut(
         free_bytes=await asyncio.to_thread(free_bytes, base),
         total_bytes=await asyncio.to_thread(total_bytes, base),
-        used_bytes=await asyncio.to_thread(used_bytes, base),
+        used_bytes=used,
     )
 
 
@@ -113,8 +160,16 @@ async def list_browsers() -> BrowsersOut:
 async def test_browser(body: BrowserTestBody, services: Svc) -> Operation:
     async def work() -> Outcome:
         note = await try_browser(body.path)
+        # A browser that works is also the one to use: no second step to forget.
+        if services.settings.load().browser_path != body.path:
+            try:
+                await _forget_logins(services)
+            except ApiError as error:
+                return Outcome(OperationStatus.FAILED, f"{note}, nhưng chưa lưu: {error.message}")
         # Setup counts the browser as checked only for the path that opened.
-        services.settings.save(replace(services.settings.load(), tested_browser=body.path))
+        services.settings.save(
+            replace(services.settings.load(), browser_path=body.path, tested_browser=body.path)
+        )
         return Outcome(OperationStatus.DONE, note)
 
     try:

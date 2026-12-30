@@ -505,6 +505,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/system/database": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Database
+         * @description Plan the move of the data file; the next start does it.
+         */
+        put: operations["put_database_api_system_database_put"];
+        post?: never;
+        /** Cancel Database Move */
+        delete: operations["cancel_database_move_api_system_database_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/system/disk": {
         parameters: {
             query?: never;
@@ -634,6 +655,16 @@ export interface components {
             content: string;
             /** Name */
             name: string;
+        };
+        /** DatabaseMoveBody */
+        DatabaseMoveBody: {
+            /** Folder */
+            folder: string;
+            /**
+             * Use Existing
+             * @default false
+             */
+            use_existing: boolean;
         };
         /** DayRowOut */
         DayRowOut: {
@@ -1097,10 +1128,14 @@ export interface components {
             database_kind: string;
             /** Database Path */
             database_path: string | null;
+            /** Database Problem */
+            database_problem: string | null;
             /** Headed Crawl */
             headed_crawl: boolean;
             /** Log Days */
             log_days: number;
+            /** Next Database Path */
+            next_database_path: string | null;
         };
         /** SystemUpdate */
         SystemUpdate: {
@@ -2107,6 +2142,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_database_api_system_database_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DatabaseMoveBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SystemOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_database_move_api_system_database_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SystemOut"];
                 };
             };
         };

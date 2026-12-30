@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import ctypes
 import os
+import re
 import shutil
 import subprocess
 import sys
 from pathlib import Path
+
+_DRIVE_REMOTE = 4
 
 
 def _existing(folder: Path) -> Path:
@@ -55,3 +59,18 @@ def open_folder(folder: Path) -> None:
         os.startfile(folder)  # type: ignore[attr-defined,unused-ignore]
     else:
         subprocess.Popen(["xdg-open", str(folder)])
+
+
+def _drive_type(root: str) -> int:
+    if sys.platform != "win32":
+        return 0
+    return int(ctypes.windll.kernel32.GetDriveTypeW(root))
+
+
+def is_network_path(path: Path) -> bool:
+    """Whether the path is on a share: SQLite and tasks run after logout cannot rely on it."""
+    text = str(path)
+    if text.startswith(("\\\\", "//")):
+        return True
+    drive = re.match(r"[A-Za-z]:", text)
+    return drive is not None and _drive_type(f"{drive[0]}\\") == _DRIVE_REMOTE

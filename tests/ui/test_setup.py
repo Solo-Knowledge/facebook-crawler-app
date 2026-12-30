@@ -88,7 +88,7 @@ async def test_a_new_app_opens_on_the_setup_and_each_step_waits_for_the_one_befo
     assert live.errors == []
 
 
-async def test_saving_a_path_does_not_finish_the_browser_step_until_it_opens(
+async def test_one_button_tries_the_browser_and_saves_the_one_that_works(
     app_page: LiveApp, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     live = app_page
@@ -96,24 +96,22 @@ async def test_saving_a_path_does_not_finish_the_browser_step_until_it_opens(
     async def fake_try(path: str) -> str:
         if path.endswith("bad"):
             raise BrowserLaunchError(path, None, "1.0", "Không tìm thấy trình duyệt")
-        return "Mở được trình duyệt này"
+        return "Trình duyệt hoạt động bình thường"
 
     monkeypatch.setattr(system, "try_browser", fake_try)
     page = await open_setup(live)
     box = page.get_by_label("Đường dẫn trình duyệt")
     await expect(box).to_have_value(BROWSER)
-    await page.get_by_role("button", name="Lưu trình duyệt").click()
-    await expect(page.get_by_role("status").filter(has_text="Đã lưu")).to_be_visible()
-    await expect(step(page, "browser")).to_have_attribute("data-state", "open")
     await box.fill("/opt/browser/bad")
-    await page.get_by_role("button", name="Mở thử").click()
+    await page.get_by_role("button", name="Mở thử và lưu").click()
     await expect(page.get_by_role("alert").filter(has_text="Không tìm thấy")).to_be_visible()
-    await page.get_by_role("button", name="Lưu trình duyệt").click()
     await expect(step(page, "browser")).to_have_attribute("data-state", "open")
+    assert live.services.settings.load().browser_path == BROWSER
     await box.fill("/opt/browser/good")
-    await page.get_by_role("button", name="Mở thử").click()
-    await page.get_by_role("button", name="Lưu trình duyệt").click()
+    await expect(page.get_by_role("alert")).to_have_count(0)  # it was about the other path
+    await page.get_by_role("button", name="Mở thử và lưu").click()
     await expect(step(page, "browser")).to_have_attribute("data-state", "done")
+    await expect(step(page, "session")).to_have_attribute("data-state", "open")
     assert live.services.settings.load().browser_path == "/opt/browser/good"
     assert live.services.settings.load().tested_browser == "/opt/browser/good"
     assert live.errors == []

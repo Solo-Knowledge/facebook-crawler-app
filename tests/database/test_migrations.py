@@ -155,7 +155,7 @@ def test_backup_that_cannot_be_written_stops_the_upgrade(
         raise OSError("disk full")
 
     before = row_counts(v1_file)
-    monkeypatch.setattr(engine, "_copy", failing_copy)
+    monkeypatch.setattr(engine, "copy_database", failing_copy)
     with pytest.raises(UpgradeError) as caught:
         open_database(f"sqlite:///{v1_file}")
     assert caught.value.backup is None

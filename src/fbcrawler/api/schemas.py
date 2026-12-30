@@ -281,6 +281,13 @@ class SystemOut(BaseModel):
     data_dir: str
     database_kind: str
     database_path: str | None
+    next_database_path: str | None  # where the data moves at the next start
+    database_problem: str | None  # why the last planned move did not happen
+
+
+class DatabaseMoveBody(BaseModel):
+    folder: str = Field(min_length=1, max_length=1000)
+    use_existing: bool = False
 
 
 class DiskOut(BaseModel):

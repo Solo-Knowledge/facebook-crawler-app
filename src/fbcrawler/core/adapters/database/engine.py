@@ -10,7 +10,7 @@ from uuid import uuid4
 
 from sqlalchemy import Engine, create_engine, event, insert
 from sqlalchemy.engine import URL, make_url
-from sqlalchemy.exc import ArgumentError
+from sqlalchemy.exc import ArgumentError, DBAPIError
 from sqlalchemy.orm import Session, sessionmaker
 
 from fbcrawler.core.adapters.database import migrations
@@ -25,6 +25,17 @@ SessionFactory = sessionmaker[Session]
 
 class UnsupportedDatabaseError(Exception):
     """The configured database is not SQLite."""
+
+
+class DatabaseOpenError(Exception):
+    """The file cannot be reached or read, for example because its disk is unplugged."""
+
+    def __init__(self, path: Path, kind: str) -> None:
+        super().__init__(
+            f"Không mở được file dữ liệu {path} ({kind}). Hãy kiểm tra ổ đĩa và quyền truy cập "
+            "của thư mục đó rồi mở lại app."
+        )
+        self.path = path
 
 
 class SchemaMismatchError(Exception):
@@ -69,11 +80,19 @@ def open_database(url: str) -> SessionFactory:
     parsed = _parse(url)
     path = Path(parsed.database) if parsed.database and parsed.database != ":memory:" else None
     if path is not None:
-        found = _check_version(path)
+        if not path.parent.is_dir():
+            raise DatabaseOpenError(path, "không có thư mục")
+        found = check_version(path)
         if 0 < found < SCHEMA_VERSION:
             _upgrade(path, found)
     engine = _create_engine(parsed)
-    _initialize(engine)
+    try:
+        _initialize(engine)
+    except DBAPIError as error:
+        engine.dispose()
+        if path is None:
+            raise
+        raise DatabaseOpenError(path, type(error.orig).__name__) from None
     return sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
 
 
@@ -90,19 +109,22 @@ def _parse(url: str) -> URL:
     return parsed
 
 
-def _check_version(path: Path) -> int:
+def check_version(path: Path) -> int:
     """Return the file's version (0 when new), refusing what cannot be upgraded.
 
     Reads without writing a byte.
     """
     if not path.exists() or path.stat().st_size == 0:
         return 0
-    raw = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)
     try:
-        has_tables = raw.execute("SELECT 1 FROM sqlite_master WHERE type='table'").fetchone()
-        found = int(raw.execute("PRAGMA user_version").fetchone()[0])
-    finally:
-        raw.close()
+        raw = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)
+        try:
+            has_tables = raw.execute("SELECT 1 FROM sqlite_master WHERE type='table'").fetchone()
+            found = int(raw.execute("PRAGMA user_version").fetchone()[0])
+        finally:
+            raw.close()
+    except sqlite3.Error as error:
+        raise DatabaseOpenError(path, type(error).__name__) from None
     if has_tables and (found == 0 or found > SCHEMA_VERSION):
         raise SchemaMismatchError(path, found)
     return found if has_tables else 0
@@ -118,7 +140,7 @@ def _upgrade(path: Path, found: int) -> None:
         counter += 1
     partial = backup.with_name(backup.name + ".part")
     try:
-        _copy(path, partial)
+        copy_database(path, partial)
         partial.replace(backup)
     except (sqlite3.Error, OSError) as error:
         partial.unlink(missing_ok=True)  # only the file this call was writing
@@ -141,7 +163,8 @@ def _upgrade(path: Path, found: int) -> None:
         connection.close()
 
 
-def _copy(path: Path, backup: Path) -> None:
+def copy_database(path: Path, backup: Path) -> None:
+    """Copy a database file, whole, even while another process has it open."""
     source = sqlite3.connect(path, timeout=BUSY_TIMEOUT_MS / 1000)
     try:
         target = sqlite3.connect(backup)

@@ -57,7 +57,7 @@ async def test_tables_show_the_seeded_figures(app_page: LiveApp) -> None:
     page = await open_reports(live)
     days = table(page, "Báo cáo theo ngày")
     await expect(days.get_by_role("row")).to_have_count(8)  # header and seven days
-    today_row = days.get_by_role("row").last
+    today_row = days.get_by_role("row").nth(1)  # the newest day comes first
     await expect(today_row.get_by_role("cell").nth(1)).to_have_text("6")  # new
     await expect(today_row.get_by_role("cell").nth(5)).to_have_text("4")  # comments
     for name in ("Nhóm một", "Nhóm hai"):
@@ -91,13 +91,13 @@ async def test_filters_by_group_and_session(app_page: LiveApp) -> None:
     groups = table(page, "Báo cáo theo nhóm")
     await expect(groups.get_by_role("row")).to_have_count(2)
     await expect(
-        table(page, "Báo cáo theo ngày").get_by_role("row").last.get_by_role("cell").nth(1)
+        table(page, "Báo cáo theo ngày").get_by_role("row").nth(1).get_by_role("cell").nth(1)
     ).to_have_text("3")
     await page.get_by_label("Nhóm", exact=True).select_option(label="Tất cả nhóm")
     await page.get_by_label("Session", exact=True).select_option(label="session-02")
     sessions = table(page, "Báo cáo theo session")
     await expect(sessions.get_by_role("row")).to_have_count(2)
-    last = table(page, "Báo cáo theo ngày").get_by_role("row").last
+    last = table(page, "Báo cáo theo ngày").get_by_role("row").nth(1)
     await expect(last.get_by_role("cell").nth(1)).to_have_text("3")
     await expect(last.get_by_role("cell").nth(5)).to_have_text("Không tách được theo session")
 

@@ -571,3 +571,11 @@ input[type="password"] {
   flex-wrap: wrap;
   gap: 4px;
 }
+
+.import-results {
+  padding-left: 20px;
+  overflow-wrap: anywhere;
+}
+.import-results [data-ok="false"] {
+  color: var(--bad);
+}

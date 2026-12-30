@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from collections import Counter
 from uuid import UUID
 
 from fastapi import APIRouter, Response
@@ -125,6 +126,8 @@ async def import_cookies(body: ImportCookiesBody, services: Svc) -> Operation:
                     )
                 )
         worked = sum(1 for r in results if r.ok)
+        refused = Counter(r.message for r in results if not r.ok)  # fixed texts, no file names
+        log.info("Cookie import: %d of %d files, refused: %s", worked, len(results), dict(refused))
         status = OperationStatus.DONE if worked else OperationStatus.FAILED
         message = f"Đã nhập {worked}/{len(results)} file"
         return Outcome(status, message, imports=results)

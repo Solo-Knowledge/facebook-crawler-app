@@ -13,7 +13,8 @@ from typing import Any
 
 import pytest
 
-from fbcrawler.probe import cli, runner
+from fbcrawler.core.adapters import disk
+from fbcrawler.probe import cli
 from fbcrawler.probe.report import GroupResult, ProbeRun, append_run
 from fbcrawler.probe.runner import ProbeConfig, group_url
 
@@ -383,7 +384,7 @@ def test_install_refuses_a_network_folder(
         roots.append(root)
         return 4  # DRIVE_REMOTE
 
-    monkeypatch.setattr(runner, "_drive_type", drive_type)
+    monkeypatch.setattr(disk, "_drive_type", drive_type)
     # The made-up folder must not be turned into one below the current folder.
     monkeypatch.setattr(cli, "_data_dir", lambda args: Path(args.data))
     assert cli.main(["install-task", "--data", folder, "--group", GROUP]) == 1
@@ -394,5 +395,5 @@ def test_install_refuses_a_network_folder(
 
 def test_local_drives_are_not_network(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(sys, "platform", "win32")
-    monkeypatch.setattr(runner, "_drive_type", lambda root: 3)  # DRIVE_FIXED
-    assert not runner.is_network_path(Path(r"C:\probe"))
+    monkeypatch.setattr(disk, "_drive_type", lambda root: 3)  # DRIVE_FIXED
+    assert not disk.is_network_path(Path(r"C:\probe"))

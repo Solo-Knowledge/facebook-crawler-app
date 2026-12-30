@@ -9,6 +9,7 @@ from fastapi import APIRouter
 from fbcrawler.api.routes.deps import Svc
 from fbcrawler.api.routes.reports import counts_out
 from fbcrawler.api.schemas import AttentionOut, DayRowOut, OverviewOut
+from fbcrawler.core.adapters.database.location import database_file
 from fbcrawler.core.adapters.disk import free_bytes
 from fbcrawler.core.application.overview import attention
 from fbcrawler.core.domain.report_days import day_of
@@ -19,15 +20,18 @@ router = APIRouter()
 @router.get("/overview", response_model=OverviewOut)
 async def overview(services: Svc) -> OverviewOut:
     queue = services.queue.snapshot()
+    settings = services.settings.load()
+    file = database_file(settings.database_url)
+    folders = [services.paths.base, *([file.parent] if file is not None else [])]
     items = attention(
-        browser_path=services.settings.load().browser_path,
+        browser_path=settings.browser_path,
         halted_reason=queue.halted_reason,
         halted_by_browser=queue.halted_by_browser,
         skipped=queue.skipped,
         sessions=await services.sessions.list(),
         targets=await services.targets.list(),
         latest=await services.runs.latest_finished(),
-        free_bytes=free_bytes(services.paths.base),
+        free_bytes=min(free_bytes(folder) for folder in folders),
     )
     today = day_of(datetime.now(UTC))
     report = await services.reports.report(today - timedelta(days=6), today)
