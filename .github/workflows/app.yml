@@ -70,6 +70,8 @@ jobs:
           $left += @(Get-CimInstance Win32_Process -Filter "Name = 'msedge.exe'" |
             Where-Object { $_.CommandLine -like "*fbcrawler-try-*" })
           if ($left) { $left | Format-Table Id, Name; Write-Error "Còn tiến trình của app đang chạy"; exit 1 }
+          $tasks = @(schtasks /Query /FO LIST 2>$null | Select-String "FacebookCrawler-")
+          if ($tasks) { $tasks | ForEach-Object { $_.Line }; Write-Error "Còn tác vụ FacebookCrawler- trong Windows"; exit 1 }
       - uses: actions/upload-artifact@v4
         with:
           name: FacebookCrawler-windows

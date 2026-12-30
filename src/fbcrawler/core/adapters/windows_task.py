@@ -167,6 +167,13 @@ class WindowsTask:
                 "Máy do công ty quản lý có thể chặn việc này."
             )
 
+    def run_now(self) -> bool:
+        """Ask Windows to run the task at once; whether it accepted."""
+        if not self.supported:
+            return False
+        code, _ = self._run(["/Run", "/TN", self.name])
+        return code == 0
+
     def remove(self) -> None:
         if not self.supported:
             return
