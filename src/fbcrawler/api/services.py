@@ -19,8 +19,9 @@ from fbcrawler.core.adapters.database.runs import RunRepository
 from fbcrawler.core.adapters.database.targets import TargetRepository
 from fbcrawler.core.adapters.session_store import SessionStore
 from fbcrawler.core.application.crawl import GroupCrawler
-from fbcrawler.core.application.queue import Crawler, CrawlQueue
+from fbcrawler.core.application.queue import CrawlQueue
 from fbcrawler.core.application.sessions import SessionService
+from fbcrawler.core.application.worker import Crawler
 from fbcrawler.core.config.paths import Paths
 from fbcrawler.core.config.settings import SettingsStore
 

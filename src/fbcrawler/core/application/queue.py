@@ -14,25 +14,15 @@ from collections.abc import Awaitable, Callable, Collection, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Protocol
 from uuid import UUID
 
 from fbcrawler.core.adapters.browser.installed import BrowserLaunchError
 from fbcrawler.core.adapters.browser.process import kill_browsers
 from fbcrawler.core.application.crawl import CrawlProgress
+from fbcrawler.core.application.worker import Crawler
 from fbcrawler.core.config.settings import CrawlLimits, SettingsError, SettingsStore
 
 log = logging.getLogger(__name__)
-
-
-class Crawler(Protocol):
-    async def crawl(
-        self,
-        target_id: UUID,
-        limits: CrawlLimits,
-        headed: bool,
-        on_progress: Callable[[UUID, CrawlProgress], None],
-    ) -> UUID: ...
 
 
 @dataclass(frozen=True)
