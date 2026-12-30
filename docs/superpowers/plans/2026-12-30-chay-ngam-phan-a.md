@@ -10,9 +10,9 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-30-chay-ngam-design.md`. This plan is **part A only** (row A of section 4; sections 5, 11 and the lines of 9, 10 and 12 that name part A).
 
-## Trước khi viết mã
+## Điều kiện trước khi merge
 
-Section 2 of the spec: the owner must have passed steps 1 to 5 of `docs/dung-thu.md` on a build that contains PR #5. If nobody has said so, ask before Task 1.
+Section 2 of the spec asks for steps 1 to 5 of `docs/dung-thu.md` to pass before any code. On 2026-12-30 the owner chose to start the work first, so this is not a blocker for any task: do not stop for it. It is now a condition for merging. Put it first under `Cần người kiểm tra` in the PR: "Bước 1 đến 5 của docs/dung-thu.md đạt trên bản .exe có PR #5".
 
 ## Global Constraints
 
