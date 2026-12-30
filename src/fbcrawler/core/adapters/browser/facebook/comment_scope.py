@@ -49,9 +49,11 @@ _KINDS_JS = f"""(elements, [selector, postId, scopeAttribute, ownAttribute]) => 
         const item = chain[0].parentElement?.closest('[aria-posinset]');
         return !!item && otherPost(item);
     }};
+    // The dialog of a post can hold a second one with the post in it.
+    const inScope = dialog => !!scope.closest('[role="dialog"]') && scope.contains(dialog);
     return elements.map(element => {{
         const dialog = element.closest('[role="dialog"]');
-        if (dialog && scope && !dialog.contains(scope)) return 'outside';
+        if (dialog && scope && !dialog.contains(scope) && !inScope(dialog)) return 'outside';
         const chain = [];
         for (let node = element; node; node = node.parentElement?.closest(selector)) {{
             chain.push(node);

@@ -179,3 +179,34 @@ def test_parse_time_leap_day_without_a_recent_year_is_unknown(now: datetime) -> 
     result = parse_time("29 tháng 2", now.replace(tzinfo=UTC), UTC_ZONE)
 
     assert result.confidence == "UNKNOWN"
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "Sunday 8 March 2026 at 15:09",
+        "Sunday, March 8, 2026 at 3:09 PM",
+        "Sunday, March 8, 2026 at 3:09\u202fPM",
+        "8 March 2026 at 15:09",
+        "Chủ Nhật, 8 Tháng 3, 2026 lúc 15:09",
+        "Chủ nhật, 8 tháng 3, 2026 lúc 15:09",
+    ],
+)
+def test_parse_time_full_date_of_a_tooltip(raw: str) -> None:
+    result = parse_time(raw, datetime(2026, 12, 30, tzinfo=UTC))
+
+    assert result.instant == datetime(2026, 3, 8, 8, 9, tzinfo=UTC)
+    assert result.confidence == "HIGH"
+
+
+def test_parse_time_weekday_other_than_sunday() -> None:
+    now = datetime(2026, 12, 30, tzinfo=UTC)
+    expected = datetime(2022, 2, 26, 14, 4, tzinfo=UTC)
+
+    assert parse_time("Thứ Bảy, 26 Tháng 2, 2022 lúc 21:04", now).instant == expected
+    assert parse_time("Saturday 26 February 2022 at 21:04", now).instant == expected
+
+
+@pytest.mark.parametrize("raw", ["March Madness 2026", "8 Marchers 2026", "31 February 2026"])
+def test_parse_time_text_that_is_no_english_date_is_unknown(raw: str) -> None:
+    assert parse_time(raw, datetime(2026, 12, 30, tzinfo=UTC)).confidence == "UNKNOWN"

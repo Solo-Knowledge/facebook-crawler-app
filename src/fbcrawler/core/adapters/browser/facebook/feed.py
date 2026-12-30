@@ -31,10 +31,12 @@ from fbcrawler.core.adapters.browser.facebook.page_helpers import (
     ARTICLES,
     Snapshot,
     dismiss_dialogs,
+    pin,
     snapshot,
     ticks,
 )
 from fbcrawler.core.adapters.browser.facebook.post_parser import parse_post
+from fbcrawler.core.adapters.browser.facebook.post_time import reveal_time
 from fbcrawler.core.adapters.browser.page_state import detect_page_state
 from fbcrawler.core.domain.crawl import CrawlConfig, ScanOutcome
 from fbcrawler.core.domain.observations import Observation, PostDraft
@@ -102,6 +104,8 @@ async def _read_article(page: Page, article: Locator) -> _Read | None:
         if not await article.is_visible():
             return None
         post = await parse_post(article, truncated)
+        if (post is None or post.published_at is None) and await reveal_time(article):
+            post = await parse_post(article, truncated)
         if not post:
             # Facebook may fill in the permalink only when the time link is hovered.
             time_link = article.locator('a[href*="__cft__"]:not([href*="/user/"])').first
@@ -267,7 +271,7 @@ class _FeedScan:
 
     async def _articles(self) -> list[Locator]:
         with contextlib.suppress(PlaywrightError):
-            return await self._page.locator(ARTICLES).all()
+            return await pin(self._page.locator(ARTICLES))
         return []
 
     async def _read(self, article: Locator) -> _Read | None:

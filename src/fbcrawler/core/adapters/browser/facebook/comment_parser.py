@@ -141,7 +141,10 @@ async def parse_comment_article(
         "    content: content?.textContent?.trim() || '',"
         "    href,"
         "    parent,"
-        "    publishedAt: own.find(el => el.tagName === 'TIME')?.getAttribute('datetime') || time?.getAttribute('aria-label') || time?.textContent?.trim() || null,"
+        # The whole time is in the description of the link; what it shows is only an age.
+        "    times: [own.find(el => el.tagName === 'TIME')?.getAttribute('datetime'),"
+        "      document.getElementById(time?.getAttribute('aria-describedby') || '')?.textContent,"
+        "      time?.getAttribute('aria-label'), time?.textContent].map(t => t?.trim()).filter(Boolean),"
         "    hasMedia"
         "  };"
         "}",
@@ -167,13 +170,16 @@ async def parse_comment_article(
     if truncated is not None and not opened:
         truncated.append(external_id)
 
-    published_at_raw = fields.get("publishedAt")
+    published_at_raw = next(iter(fields["times"]), None)
     published_at = None
     time_confidence = "UNKNOWN"
-    if published_at_raw:
-        parsed_t = parse_time(published_at_raw, datetime.now(UTC))
-        published_at = parsed_t.instant
-        time_confidence = parsed_t.confidence
+    for candidate in fields["times"]:
+        parsed_t = parse_time(candidate, datetime.now(UTC))
+        if parsed_t.confidence != "UNKNOWN":
+            published_at_raw = candidate
+            published_at = parsed_t.instant
+            time_confidence = parsed_t.confidence
+            break
 
     actor = None
     if fields["name"] and fields["name"] != "Unknown":

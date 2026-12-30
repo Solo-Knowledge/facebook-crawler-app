@@ -27,6 +27,7 @@ from fbcrawler.core.domain.crawl import CrawlConfig, ScanOutcome
 from fbcrawler.core.domain.groups import GroupInfo, ScanEvidence
 from fbcrawler.core.domain.observations import Observation, PostDraft
 from fbcrawler.core.domain.profiles import BrowserRef, Profile
+from fbcrawler.core.domain.time_range import PAGE_TIMEZONE
 
 
 async def _uninterrupted[T](
@@ -175,7 +176,10 @@ class BrowserRuntime:
             try:
                 return await _uninterrupted(
                     self._driver.chromium.launch_persistent_context(
-                        user_data_dir=str(profile_dir), headless=not headed, **options
+                        user_data_dir=str(profile_dir),
+                        headless=not headed,
+                        timezone_id=PAGE_TIMEZONE,
+                        **options,
                     ),
                     lambda context: context.close(),
                 )
