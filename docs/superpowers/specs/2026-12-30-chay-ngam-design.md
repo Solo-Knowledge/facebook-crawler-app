@@ -1,6 +1,6 @@
 # Thiết kế: chạy ngầm theo lịch (chặng 2)
 
-Ngày: 2026-12-30. Trạng thái: chờ chủ dự án duyệt.
+Ngày: 2026-12-30. Trạng thái: chủ dự án đã duyệt ngày 2026-12-30.
 
 Tài liệu này chi tiết hóa chặng 2 của [bản đầy đủ trên máy](2026-12-29-ban-day-du-tren-may-design.md) (gọi tắt là "bản trên máy") và mục 7, 8 của [thiết kế chính](2026-12-28-facebook-crawler-app-design.md). Chỗ nào khác hai tài liệu đó thì theo tài liệu này; các điểm khác được liệt kê ở mục 13.
 
