@@ -190,7 +190,7 @@ class BrowserRuntime:
                     "Không khởi động được trình duyệt",
                 ) from error
         except BaseException:
-            await self._release_driver()
+            await _uninterrupted(self._release_driver())
             raise
 
     async def _close(self, ref: BrowserRef) -> None:
@@ -198,14 +198,14 @@ class BrowserRuntime:
         if session is None:
             return
         try:
-            # A crashed or user-closed browser has nothing left to close.
             hung = False
             try:
                 await asyncio.wait_for(session.context.close(), self._close_timeout)
             except TimeoutError:
                 hung = True
-            except Exception:  # noqa: BLE001
-                hung = False
+            except Exception:  # noqa: BLE001, S110
+                # A crashed or user-closed browser has nothing left to close.
+                pass
             if hung:
                 # End this profile's processes so nothing keeps its folder.
                 await asyncio.to_thread(kill_browsers, session.profile_dir)

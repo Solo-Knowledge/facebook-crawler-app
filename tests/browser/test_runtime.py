@@ -253,14 +253,19 @@ async def test_hung_close_does_not_block_opening_another(
     runtime = BrowserRuntime(Paths.create(tmp_path), close_timeout=60)
     one = await runtime.open(make_profile("one"))
     release = asyncio.Event()
+    closing_started = asyncio.Event()
+    context = runtime.get_context(one)
+    real_close = context.close
 
     async def hang() -> None:
+        closing_started.set()
         await release.wait()
+        await real_close()
 
-    monkeypatch.setattr(runtime.get_context(one), "close", hang)
+    monkeypatch.setattr(context, "close", hang)
     closing = asyncio.create_task(runtime.close(one))
     try:
-        await asyncio.sleep(0)
+        await asyncio.wait_for(closing_started.wait(), 30)
         two = await asyncio.wait_for(runtime.open(make_profile("two")), 30)
         await asyncio.wait_for(runtime.close(two), 30)
         assert not closing.done()
