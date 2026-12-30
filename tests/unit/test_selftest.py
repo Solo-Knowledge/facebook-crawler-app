@@ -114,6 +114,7 @@ class _Task:
 def quick(monkeypatch: pytest.MonkeyPatch) -> None:
     """A fake starter never writes a heartbeat, so do not wait a minute for it."""
     monkeypatch.setattr(selftest, "WAIT_SECONDS", 0.1)
+    monkeypatch.setattr(selftest, "WAKE_SECONDS", 0.1)
 
 
 def _run(tmp_path: Path, web: Path, starter: _Starter, task: _Task | None = None) -> list[str]:
@@ -157,14 +158,23 @@ def test_task_line_fails_when_removal_leaves_it(tmp_path: Path, web: Path, quick
     assert any(line.startswith("Lỗi: Tác vụ Windows") for line in lines)
 
 
-def test_unwoken_task_is_skipped_not_failed(tmp_path: Path, web: Path, quick: None) -> None:
+def test_unwoken_task_is_skipped_not_failed(
+    tmp_path: Path, web: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(selftest, "WAKE_SECONDS", 0.1)
     report = tmp_path / "report.txt"
     code = selftest.run_selftest(
-        report, Paths.create(tmp_path / "d"), web, None, None, _Starter(), _Task(woke=False)
+        report, Paths.create(tmp_path / "d"), web, None, None, None, _Task(woke=True)
     )
     lines = _lines(report)
     assert "Không kiểm được: Windows chưa gọi tác vụ trong 60 giây" in lines
     assert "Đạt: Tác vụ Windows cài, đọc và gỡ được" in lines
-    assert not any(line.startswith("Lỗi: Tác vụ") for line in lines)
-    # only the worker line may fail here, since the fake starter never writes a heartbeat
-    assert code in (0, 1)
+    assert code == 0
+
+
+def test_refused_run_is_an_error_not_a_skip(tmp_path: Path, web: Path, quick: None) -> None:
+    task = _Task(woke=False)
+    lines = _run(tmp_path, web, _Starter(), task)
+    assert any(line.startswith("Lỗi: Tác vụ Windows") for line in lines)
+    assert not any(line.startswith("Không kiểm được: ") for line in lines)
+    assert task.removed == 1

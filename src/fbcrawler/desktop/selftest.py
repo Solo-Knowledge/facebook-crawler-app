@@ -33,6 +33,7 @@ FAIL = "Lỗi: "
 SKIP = "Không kiểm được: "  # does not fail the report
 HTTP_TIMEOUT = 30.0
 WAIT_SECONDS = 60.0
+WAKE_SECONDS = 60.0
 
 
 class _Report:
@@ -111,8 +112,8 @@ class SelfTestTask(Task, Protocol):
     def run_now(self) -> bool: ...
 
 
-def _wait(until: Callable[[], bool]) -> bool:
-    deadline = time.monotonic() + WAIT_SECONDS
+def _wait(until: Callable[[], bool], seconds: float) -> bool:
+    deadline = time.monotonic() + seconds
     while True:
         if until():
             return True
@@ -134,7 +135,7 @@ def _worker_check(services: Services, starter: WorkerStarter, report: _Report) -
         return snapshot.last_seen_at is not None and not worker_running(services.paths)
 
     try:
-        done = _wait(left)
+        done = _wait(left, WAIT_SECONDS)
     except Exception as failure:  # noqa: BLE001 - the kind goes to the report
         report.failed(label, failure)
         return
@@ -152,14 +153,15 @@ def _task_check(services: Services, task: SelfTestTask, report: _Report) -> None
             if task.state() is not TaskState.ACTIVE:
                 report.failed(label + ": đọc lại không thấy tác vụ")
                 return
-            woke = task.run_now()
-            if woke:
+            if not task.run_now():
+                report.failed(label + ": Windows không cho chạy tác vụ")
+                return
 
-                def waked() -> bool:
-                    snapshot = asyncio.run(services.work.snapshot(datetime.now(UTC)))
-                    return snapshot.last_task_wake_at is not None
+            def waked() -> bool:
+                snapshot = asyncio.run(services.work.snapshot(datetime.now(UTC)))
+                return snapshot.last_task_wake_at is not None
 
-                woke = _wait(waked)
+            woke = _wait(waked, WAKE_SECONDS)
         finally:
             task.remove()
         if task.state() is not TaskState.NOT_INSTALLED:
