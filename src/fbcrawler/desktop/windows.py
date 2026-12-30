@@ -160,7 +160,10 @@ class WindowsShell:
     def show(self, url: str, may_close: Callable[[], bool]) -> None:
         # Links that open a new window (target="_blank", window.open) go to the default browser.
         webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = True
-        window = webview.create_window(TITLE, url, width=WIDTH, height=HEIGHT, min_size=MIN_SIZE)
+        # pywebview blocks text selection by default; users need to copy text.
+        window = webview.create_window(
+            TITLE, url, width=WIDTH, height=HEIGHT, min_size=MIN_SIZE, text_select=True
+        )
 
         def closing() -> bool:
             # pywebview logs a failing handler to a console this app does not have.
