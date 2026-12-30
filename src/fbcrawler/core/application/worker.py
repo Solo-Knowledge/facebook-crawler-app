@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import time
 from collections.abc import Awaitable, Callable
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -20,6 +21,7 @@ from uuid import UUID, uuid4
 from fbcrawler.core.adapters.browser.installed import BrowserLaunchError
 from fbcrawler.core.adapters.browser.process import kill_browsers
 from fbcrawler.core.adapters.browser.profile_lock import SessionBusyError
+from fbcrawler.core.adapters.browser.usage import BrowserUsage
 from fbcrawler.core.adapters.database.runs import RunRepository
 from fbcrawler.core.adapters.database.unit import write_guard
 from fbcrawler.core.adapters.database.work import (
@@ -61,6 +63,8 @@ class _Visit:
     progress: dict[str, object] | None = None
     written: tuple[UUID | None, dict[str, object] | None] = (None, None)
     task: asyncio.Task[None] | None = field(default=None, repr=False)
+    began: float = field(default_factory=time.monotonic)
+    usage: BrowserUsage | None = None
 
 
 class Worker:
@@ -79,6 +83,8 @@ class Worker:
         tick: float = 1.0,
         renew_seconds: float = 10,
         stop_seconds: float = 10,
+        usage: Callable[[Path], BrowserUsage] | None = None,
+        sample_seconds: float = 10,
     ) -> None:
         self._work = work
         self._runs = runs
@@ -92,6 +98,8 @@ class Worker:
         self._tick = tick
         self._renew = timedelta(seconds=renew_seconds)
         self._stop_seconds = stop_seconds
+        self._usage = usage
+        self._sample_seconds = sample_seconds
         self._holder = uuid4()
         self._visits: dict[UUID, _Visit] = {}
         self._stuck: set[asyncio.Task[UUID]] = set()  # crawls that never ended, kept referenced
@@ -211,7 +219,22 @@ class Worker:
 
     # -- one visit ---------------------------------------------------------------
 
+    async def _measure(self, visit: _Visit) -> None:
+        """Sample the browser of the visit now and then; a failure here never touches the visit."""
+        while True:
+            try:
+                if visit.usage is None and self._usage is not None:
+                    folder = await self._profile_dir(visit.target_id)
+                    if folder is not None:
+                        visit.usage = self._usage(folder)
+                if visit.usage is not None:
+                    await asyncio.to_thread(visit.usage.sample)
+            except Exception as error:  # noqa: BLE001
+                log.warning("Usage failed: %s", type(error).__name__)
+            await asyncio.sleep(self._sample_seconds)
+
     async def _watch(self, visit: _Visit) -> None:
+        meter = asyncio.ensure_future(self._measure(visit))
         try:
             await self._follow(visit)
         except Exception as error:  # noqa: BLE001 - a database hiccup must not end the engine
@@ -220,7 +243,16 @@ class Worker:
             with contextlib.suppress(Exception):
                 await self._stop(visit)
         finally:
+            meter.cancel()
             self._visits.pop(visit.target_id, None)
+            # Numbers only: no group name, no address.
+            usage = visit.usage
+            log.info(
+                "Visit ended: %d s, browser peak %d MB, cpu %d s",
+                round(time.monotonic() - visit.began),
+                0 if usage is None else usage.peak_mb,
+                0 if usage is None else usage.cpu_seconds,
+            )
 
     async def _follow(self, visit: _Visit) -> None:
         crawl = visit.crawl

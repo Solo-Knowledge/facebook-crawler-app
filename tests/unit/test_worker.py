@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import logging
 import random
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
@@ -14,6 +15,7 @@ import pytest
 
 from fbcrawler.core.adapters.browser.installed import BrowserLaunchError
 from fbcrawler.core.adapters.browser.profile_lock import SessionBusyError
+from fbcrawler.core.adapters.browser.usage import BrowserUsage
 from fbcrawler.core.adapters.database.engine import SessionFactory, open_database
 from fbcrawler.core.adapters.database.models import CrawlTarget, Group
 from fbcrawler.core.adapters.database.runs import RunRepository
@@ -148,6 +150,7 @@ class Bench:
         *,
         limits_of: Callable[[UUID], Awaitable[CrawlLimits]] | None = None,
         stop_seconds: float = 1,
+        usage: Callable[[Path], BrowserUsage] | None = None,
     ) -> Worker:
         async def same_limits(target_id: UUID) -> CrawlLimits:
             return CrawlLimits()
@@ -168,6 +171,8 @@ class Bench:
             now=self.clock,
             tick=0.01,
             stop_seconds=stop_seconds,
+            usage=usage,
+            sample_seconds=0.01,
         )
 
     def settings(self, *, headed_crawl: bool = False, max_browsers: int = 2) -> None:
@@ -567,3 +572,35 @@ async def test_nothing_to_do_returns_at_once(bench: Bench) -> None:
         await bench.engine().run()
     assert bench.crawler.started == []
     assert (await bench.snapshot()).last_seen_at == T0
+
+
+class FakeUsage(BrowserUsage):
+    samples = 0
+
+    def __init__(self, profile_dir: Path) -> None:
+        super().__init__(profile_dir)
+        self.peak_mb, self.cpu_seconds = 321, 7
+
+    def sample(self) -> None:
+        FakeUsage.samples += 1
+        if FakeUsage.samples == 2:
+            raise RuntimeError("secret post text")
+
+
+async def test_one_line_per_visit_with_numbers_only(
+    bench: Bench, caplog: pytest.LogCaptureFixture
+) -> None:
+    FakeUsage.samples = 0
+    a, b = bench.group(uuid4()), bench.group(uuid4())
+    bench.crawler.gate(a)
+    await bench.work.request([a, b], T0)
+    task = start(bench.engine(usage=FakeUsage))
+    await until(lambda: bench.crawler.progressed == [a, b] and FakeUsage.samples >= 3)
+    bench.crawler.gate(a).set()
+    with caplog.at_level(logging.INFO):
+        await finished(task)
+    lines = [r.getMessage() for r in caplog.records if r.getMessage().startswith("Visit ended")]
+    assert len(lines) == 2
+    assert all(line.endswith("browser peak 321 MB, cpu 7 s") for line in lines)
+    assert "Nhóm thử" not in caplog.text and "secret post text" not in caplog.text
+    assert await results(bench) == [RunResult.COMPLETE, RunResult.COMPLETE]

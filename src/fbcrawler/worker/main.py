@@ -22,6 +22,7 @@ from fbcrawler.api import cli
 from fbcrawler.core.adapters.browser.process import kill_orphans
 from fbcrawler.core.adapters.browser.profile_lock import ProfileLock, SessionBusyError
 from fbcrawler.core.adapters.browser.runtime import BrowserRuntime
+from fbcrawler.core.adapters.browser.usage import BrowserUsage
 from fbcrawler.core.adapters.database.accounts import AccountRepository
 from fbcrawler.core.adapters.database.content import ContentRepository
 from fbcrawler.core.adapters.database.engine import (
@@ -116,6 +117,7 @@ def _build_engine(
         profiles.limits_of,
         session_free,
         leave,
+        usage=BrowserUsage,
     )
 
 

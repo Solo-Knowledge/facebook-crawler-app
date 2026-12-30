@@ -2,7 +2,7 @@
 
 App cho Windows để quản lý session Facebook và tự động thu thập bài đăng, bình luận, ảnh và video trong các nhóm mà tài khoản đã tham gia. App thay thế `facebook-crawler-cli`.
 
-**Trạng thái:** bản dùng thử cho Windows: có `FacebookCrawler.exe` mở trong cửa sổ riêng, giao diện đầy đủ các màn hình Tổng quan, Báo cáo, Nhóm, Session, Lượt chạy, Hệ thống và thiết lập lần đầu, dữ liệu lưu trong SQLite trên máy (tự nâng cấp có sao lưu). **Chưa có worker chạy ngầm, lịch chạy hay SQL Server**: đóng app là dừng crawl. Các phần còn chờ làm được đánh dấu "Chưa làm". Chưa được đối chiếu với Facebook thật; xem [hướng dẫn dùng thử bản .exe](docs/dung-thu.md). Bản thử chạy ngầm (`fbcrawler-probe`) vẫn còn, đang chờ chạy thử trên server.
+**Trạng thái:** bản dùng thử cho Windows: có `FacebookCrawler.exe` mở trong cửa sổ riêng, giao diện đầy đủ các màn hình Tổng quan, Báo cáo, Nhóm, Session, Lượt chạy, Hệ thống và thiết lập lần đầu, dữ liệu lưu trong SQLite trên máy (tự nâng cấp có sao lưu). Lượt crawl do tiến trình chạy ngầm (`FacebookCrawler.exe --worker`) làm nên đóng app không dừng crawl; có thể cài tác vụ Windows 5 phút gọi một lần. **Chưa có lịch chạy hay SQL Server.** Các phần còn chờ làm được đánh dấu "Chưa làm". Chưa được đối chiếu với Facebook thật; xem [hướng dẫn dùng thử bản .exe](docs/dung-thu.md). Bản thử chạy ngầm (`fbcrawler-probe`) vẫn còn, đang chờ chạy thử trên server.
 
 ## Cài đặt
 
@@ -102,5 +102,6 @@ Không muốn tự build thì tải `fbcrawler-probe-windows` ở tab **Actions*
 - [Hướng dẫn dùng thử bản .exe](docs/dung-thu.md)
 - [Thiết kế app đầy đủ chạy trên máy Windows](docs/superpowers/specs/2026-12-29-ban-day-du-tren-may-design.md)
 - [Thiết kế bản dùng thử](docs/superpowers/specs/2026-12-29-ban-dung-thu-design.md)
+- [Thiết kế chạy ngầm, giai đoạn 2](docs/superpowers/specs/2026-12-30-chay-ngam-design.md)
 - [Hướng dẫn thử nghiệm chạy ngầm](docs/thu-nghiem-chay-ngam.md)
 - [CI và secret](docs/van-hanh.md)

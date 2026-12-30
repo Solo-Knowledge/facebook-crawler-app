@@ -28,6 +28,11 @@ def _owns(process: psutil.Process, profile_dir: Path) -> bool:
     return False
 
 
+def owns_profile(process: psutil.Process, profile_dir: Path) -> bool:
+    """Whether the process was started with this `--user-data-dir`."""
+    return _owns(process, profile_dir)
+
+
 def kill_browsers(profile_dir: Path) -> int:
     """Kill every process started with this `--user-data-dir`, and its children.
 
