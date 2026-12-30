@@ -20,6 +20,8 @@ async def test_api_without_cookie_is_unauthorized(env: Env) -> None:
     response = await env.anonymous.get("/api/setup")
     assert response.status_code == 401
     assert set(response.json()) == {"code", "message"}
+    # The app may run in its own window, so there is no console to point to.
+    assert response.json()["message"] == "Thiếu hoặc sai mã truy cập; hãy mở lại app"
 
 
 async def test_api_with_wrong_token_is_unauthorized(env: Env) -> None:
@@ -93,7 +95,7 @@ async def test_open_without_token_is_unauthorized(env: Env) -> None:
 async def test_open_sets_a_strict_http_only_cookie_and_redirects(env: Env) -> None:
     response = await env.anonymous.get("/open", params={"token": TOKEN})
     assert response.status_code == 303
-    assert response.headers["location"] == "/#/nhom"
+    assert response.headers["location"] == "/#/"
     cookie = response.headers["set-cookie"]
     assert cookie.startswith(f"{cookie_name(PORT)}={TOKEN}")
     assert str(PORT) in cookie.split("=")[0]

@@ -1,66 +1,40 @@
 import { useEffect, useState } from "react";
 import { ApiError, api } from "../api/client";
-import {
-  startOperation,
-  useAction,
-  useBrowsers,
-  useOperation,
-  useSystem,
-  type SystemInfo,
-} from "../api/queries";
-import { Connections } from "./pending/Connections";
-import { Disk } from "./pending/Disk";
-import { SetupWizard } from "./pending/SetupWizard";
+import { formatBytes } from "../format";
+import { useRoute } from "../route";
+import { useAction, useDisk, useSystem } from "../api/queries";
+import { BrowserPicker } from "../components/BrowserPicker";
+import { DataFolder } from "./DataFolder";
 import { WindowsTask } from "./pending/WindowsTask";
 import { WorkerLimits } from "./pending/WorkerLimits";
 
-type Limits = SystemInfo["limits"];
-
-const LIMIT_LABELS: [keyof Limits, string][] = [
-  ["max_posts", "Số bài tối đa mỗi lượt"],
-  ["max_scrolls", "Số lần cuộn tối đa"],
-  ["max_comments_per_post", "Số bình luận tối đa mỗi bài"],
-  ["comment_posts", "Số bài đọc bình luận"],
-  ["step_seconds", "Thời gian tối đa mỗi bước (giây)"],
-];
-
 export function System() {
   const system = useSystem();
-  const browsers = useBrowsers();
-  const [path, setPath] = useState("");
+  const [, go] = useRoute();
   const [headed, setHeaded] = useState(false);
-  const [limits, setLimits] = useState<Limits | null>(null);
-  const [operationId, setOperationId] = useState<string | null>(null);
+  const [logDays, setLogDays] = useState("90");
+  const disk = useDisk();
+  const [loaded, setLoaded] = useState(false);
   const [saved, setSaved] = useState(false);
-  const [wizard, setWizard] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const operation = useOperation(operationId);
 
   useEffect(() => {
-    if (system.data && limits === null) {
-      setPath(system.data.browser_path ?? "");
+    if (system.data && !loaded) {
       setHeaded(system.data.headed_crawl);
-      setLimits(system.data.limits);
+      setLogDays(String(system.data.log_days));
+      setLoaded(true);
     }
-  }, [system.data, limits]);
+  }, [system.data, loaded]);
 
-  const test = useAction(async () => {
-    setProblem(null);
-    try {
-      setOperationId((await startOperation("/browsers/test", { path })).id);
-    } catch (error) {
-      setProblem(error instanceof ApiError ? error.message : "Không mở thử được");
-    }
-  });
   const save = useAction(
     async () => {
       setProblem(null);
       setSaved(false);
       try {
         await api.put("/system", {
-          browser_path: path.trim() === "" ? null : path.trim(),
+          browser_path: system.data?.browser_path ?? null,
           headed_crawl: headed,
-          limits,
+          log_days: Number(logDays),
         });
         setSaved(true);
       } catch (error) {
@@ -70,74 +44,36 @@ export function System() {
     ["system", "setup", "sessions"],
   );
 
-  const testing = operation.data?.status === "RUNNING";
+  const openLogs = useAction(async () => {
+    setProblem(null);
+    try {
+      await api.post("/system/open-logs");
+    } catch (error) {
+      setProblem(error instanceof ApiError ? error.message : "Không mở được thư mục nhật ký");
+    }
+  });
+  const daysValid = /^\d+$/.test(logDays) && Number(logDays) >= 1 && Number(logDays) <= 3650;
+
   const data = system.data;
 
   return (
     <section>
       <div className="page-head">
         <h1>Hệ thống</h1>
-        <button type="button" data-opens="setup-wizard" onClick={() => setWizard(true)}>
+        <button type="button" onClick={() => go("thiet-lap")}>
           Thiết lập lần đầu
         </button>
       </div>
-      <Connections />
+      <div className="panel">
+        <h2>Kết nối</h2>
+        <p className="muted">
+          Kết nối SQL Server, PostgreSQL và MinIO: dành cho bản chạy trên server.
+        </p>
+      </div>
 
       <div className="panel">
         <h2>Trình duyệt</h2>
-        <div className="field">
-          <label htmlFor="browser-path">Đường dẫn trình duyệt</label>
-          <input
-            id="browser-path"
-            type="text"
-            value={path}
-            onChange={(event) => setPath(event.target.value)}
-            placeholder="Ví dụ: C:\Program Files\Google\Chrome\Application\chrome.exe"
-          />
-        </div>
-        <div className="actions left">
-          <button type="button" disabled={path.trim() === "" || testing} onClick={() => test.mutate(undefined)}>
-            Mở thử
-          </button>
-        </div>
-        {testing && <p className="muted">Đang mở thử trình duyệt…</p>}
-        {operation.data?.status === "FAILED" && (
-          <p role="alert" className="notice notice-bad">
-            {operation.data.message}
-          </p>
-        )}
-        {operation.data?.status === "DONE" && (
-          <p role="status" className="notice notice-ok">
-            {operation.data.message}
-          </p>
-        )}
-        <h3>Trình duyệt tìm thấy trên máy</h3>
-        {browsers.data && browsers.data.browsers.length === 0 && (
-          <p className="muted">Không tìm thấy Chrome, Edge hay Chromium nào; hãy nhập đường dẫn.</p>
-        )}
-        <ul className="check-list">
-          {(browsers.data?.browsers ?? []).map((browser) => (
-            <li key={browser.path}>
-              <span>
-                {browser.name} {browser.version ?? ""}
-              </span>
-              <span className="muted">{browser.path}</span>
-              <button
-                type="button"
-                aria-label={`Dùng ${browser.name} tại ${browser.path}`}
-                onClick={() => setPath(browser.path)}
-              >
-                Dùng
-              </button>
-            </li>
-          ))}
-        </ul>
-        {browsers.data && (
-          <p className="muted">
-            Phiên bản trình duyệt app hỗ trợ: {browsers.data.supported_version}. App chỉ dùng trình
-            duyệt sau khi bạn chọn. Đổi trình duyệt thì mọi session chuyển sang “Chưa kiểm tra”.
-          </p>
-        )}
+        <BrowserPicker />
       </div>
 
       <div className="panel">
@@ -150,24 +86,10 @@ export function System() {
           />
           Hiện cửa sổ khi crawl
         </label>
-        <h3>Giới hạn mỗi lượt (áp dụng cho mọi nhóm)</h3>
-        <div className="grid">
-          {limits &&
-            LIMIT_LABELS.map(([key, label]) => (
-              <div className="field" key={key}>
-                <label htmlFor={`limit-${key}`}>{label}</label>
-                <input
-                  id={`limit-${key}`}
-                  type="number"
-                  min={key === "comment_posts" ? 0 : 1}
-                  value={limits[key]}
-                  onChange={(event) =>
-                    setLimits({ ...limits, [key]: Number(event.target.value) })
-                  }
-                />
-              </div>
-            ))}
-        </div>
+        <p className="muted">
+          Giới hạn mỗi lượt crawl nay đặt riêng cho từng nhóm: vào màn hình Nhóm, mục “Bộ cấu
+          hình”.
+        </p>
       </div>
 
       {problem && (
@@ -184,15 +106,62 @@ export function System() {
         <button
           type="button"
           className="primary"
-          disabled={limits === null || save.isPending}
+          disabled={!loaded || save.isPending || !daysValid}
           onClick={() => save.mutate(undefined)}
         >
           Lưu thay đổi
         </button>
       </div>
 
+      <div className="panel">
+        <h2>Nhật ký</h2>
+        <div className="field">
+          <label htmlFor="log-days">Giữ nhật ký (ngày)</label>
+          <input
+            id="log-days"
+            type="number"
+            min={1}
+            max={3650}
+            value={logDays}
+            onChange={(event) => setLogDays(event.target.value)}
+          />
+        </div>
+        {!daysValid && (
+          <p role="alert" className="notice notice-bad">
+            Số ngày phải từ 1 đến 3650.
+          </p>
+        )}
+        <div className="actions left">
+          <button type="button" onClick={() => openLogs.mutate(undefined)}>
+            Mở thư mục nhật ký
+          </button>
+        </div>
+      </div>
+
       <WindowsTask />
-      <Disk />
+      <div className="panel">
+        <h2>Ổ đĩa</h2>
+        {disk.data ? (
+          <dl className="facts">
+            <dt>Còn trống</dt>
+            <dd>
+              {formatBytes(disk.data.free_bytes)} trên {formatBytes(disk.data.total_bytes)}
+            </dd>
+            <dt>App đang dùng</dt>
+            <dd>{formatBytes(disk.data.used_bytes)}</dd>
+          </dl>
+        ) : (
+          <p className="muted">Đang đọc dung lượng…</p>
+        )}
+        <p className="muted">
+          Khi ổ đĩa còn dưới 1 GB, app nhắc ở màn hình Tổng quan. Bản này chưa tải ảnh và video.
+        </p>
+        <div className="actions left">
+          <button type="button" onClick={() => void disk.refetch()}>
+            Đọc lại
+          </button>
+        </div>
+      </div>
       <WorkerLimits />
 
       {data && (
@@ -207,9 +176,9 @@ export function System() {
               {data.database_path ? `: ${data.database_path}` : ""}
             </dd>
           </dl>
+          <DataFolder system={data} />
         </div>
       )}
-      {wizard && <SetupWizard onClose={() => setWizard(false)} />}
     </section>
   );
 }

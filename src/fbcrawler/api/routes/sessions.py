@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+from collections import Counter
 from uuid import UUID
 
 from fastapi import APIRouter, Response
@@ -10,19 +12,27 @@ from fbcrawler.api.operations import OperationBusyError, Outcome, Work
 from fbcrawler.api.routes.deps import Svc, require_browser, require_session
 from fbcrawler.api.schemas import (
     ApiError,
+    ImportCookiesBody,
+    ImportedOut,
     JoinedGroup,
     LoginBody,
     Operation,
     OperationStatus,
+    PausedBody,
     SessionOut,
     SetupOut,
 )
 from fbcrawler.api.services import Services
 from fbcrawler.core.adapters.browser.profile_lock import SessionBusyError
+from fbcrawler.core.domain.results import RunResult
 
+log = logging.getLogger(__name__)
 router = APIRouter()
 
 NEW_LOGIN = "new-login"
+COOKIE_IMPORT = "cookie-import"
+FEED_STEP = "DISCOVER"
+READ_POSTS = {RunResult.FIRST, RunResult.COMPLETE, RunResult.PARTIAL}
 _CHECK_MESSAGES = {
     "READY": "Session còn dùng được",
     "LOGIN_REQUIRED": "Session cần đăng nhập lại",
@@ -45,10 +55,17 @@ def _start(
 
 @router.get("/setup", response_model=SetupOut)
 async def setup(services: Svc) -> SetupOut:
+    settings = services.settings.load()
+    run = await services.runs.any_finished_step(FEED_STEP, READ_POSTS)
     return SetupOut(
-        browser=services.settings.load().browser_path is not None,
-        session=bool(services.store.list()),
+        # A finished run that read posts proves the browser opens, whatever the settings say.
+        browser=run
+        or (
+            settings.browser_path is not None and settings.browser_path == settings.tested_browser
+        ),
+        session=any(view.status == "READY" for view in await services.sessions.list()),
         group=bool(await services.targets.list()),
+        run=run,
     )
 
 
@@ -62,6 +79,7 @@ async def list_sessions(services: Svc) -> list[SessionOut]:
             status=view.status,
             checked_at=view.checked_at,
             group_count=view.group_count,
+            paused=view.paused,
             busy=services.operations.is_busy(str(view.id)),
         )
         for view in await services.sessions.list()
@@ -81,6 +99,40 @@ async def login(body: LoginBody, services: Svc) -> Operation:
         return Outcome(status, outcome.message)
 
     return _start(services, "login", key, body.session_id, work)
+
+
+@router.post("/sessions/import-cookies", response_model=Operation)
+async def import_cookies(body: ImportCookiesBody, services: Svc) -> Operation:
+    require_browser(services)
+    files = [(f.name, f.content) for f in body.files]
+
+    async def work() -> Outcome:
+        results: list[ImportedOut] = []
+        # One file after another: each opens a browser on its own folder.
+        while files:
+            name, content = files.pop(0)
+            try:
+                outcome = await services.sessions.import_cookies(content)
+                results.append(ImportedOut(file=name, ok=outcome.ok, message=outcome.message))
+            except SessionBusyError:
+                results.append(
+                    ImportedOut(file=name, ok=False, message="Session đang được dùng ở nơi khác")
+                )
+            except Exception as error:  # noqa: BLE001 - the kind only; the text may quote a cookie
+                log.error("Cookie import of one file failed: %s", type(error).__name__)
+                results.append(
+                    ImportedOut(
+                        file=name, ok=False, message="Không nhập được file này; chưa lưu gì"
+                    )
+                )
+        worked = sum(1 for r in results if r.ok)
+        refused = Counter(r.message for r in results if not r.ok)  # fixed texts, no file names
+        log.info("Cookie import: %d of %d files, refused: %s", worked, len(results), dict(refused))
+        status = OperationStatus.DONE if worked else OperationStatus.FAILED
+        message = f"Đã nhập {worked}/{len(results)} file"
+        return Outcome(status, message, imports=results)
+
+    return _start(services, "cookie-import", COOKIE_IMPORT, None, work)
 
 
 @router.post("/sessions/{session_id}/check", response_model=Operation)
@@ -115,6 +167,17 @@ async def joined_groups(session_id: UUID, services: Svc) -> Operation:
         return Outcome(OperationStatus.DONE, found.message, joined, found.complete)
 
     return _start(services, "joined-groups", str(session_id), session_id, work)
+
+
+@router.post("/sessions/{session_id}/paused", status_code=204)
+async def set_paused(session_id: UUID, body: PausedBody, services: Svc) -> Response:
+    require_session(services, session_id)
+    await services.sessions.set_paused(session_id, body.paused)
+    if body.paused:
+        # Groups of this session that wait are taken out; the one that runs goes on.
+        mine = {t.id for t in await services.targets.list() if t.session_id == session_id}
+        services.queue.discard(mine)
+    return Response(status_code=204)
 
 
 @router.delete("/sessions/{session_id}", status_code=204)

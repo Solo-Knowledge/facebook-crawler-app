@@ -3,11 +3,22 @@ import { api, type Schemas } from "./client";
 
 export type Session = Schemas["SessionOut"];
 export type Group = Schemas["GroupOut"];
+export type Profile = Schemas["ProfileOut"];
 export type Run = Schemas["RunOut"];
 export type Post = Schemas["PostOut"];
 export type Queue = Schemas["QueueOut"];
 export type Operation = Schemas["Operation"];
 export type SystemInfo = Schemas["SystemOut"];
+export type DiskInfo = Schemas["DiskOut"];
+export type Report = Schemas["ReportOut"];
+export type Overview = Schemas["OverviewOut"];
+export type ReportOptions = Schemas["ReportOptionsOut"];
+export interface ReportQuery {
+  start: string;
+  end: string;
+  groupId: string;
+  sessionId: string;
+}
 
 const POLL_MS = 2000;
 
@@ -17,6 +28,8 @@ export const useSessions = () =>
   useQuery({ queryKey: ["sessions"], queryFn: () => api.get<Session[]>("/sessions") });
 export const useGroups = () =>
   useQuery({ queryKey: ["groups"], queryFn: () => api.get<Group[]>("/groups") });
+export const useProfiles = () =>
+  useQuery({ queryKey: ["profiles"], queryFn: () => api.get<Profile[]>("/profiles") });
 export const useRuns = (limit: number) =>
   useQuery({
     queryKey: ["runs", limit],
@@ -38,8 +51,33 @@ export const useQueue = () =>
     queryFn: () => api.get<Queue>("/queue"),
     refetchInterval: POLL_MS,
   });
+export const useReport = ({ start, end, groupId, sessionId }: ReportQuery) =>
+  useQuery({
+    queryKey: ["report", start, end, groupId, sessionId],
+    queryFn: () => {
+      const query = new URLSearchParams({ start, end });
+      if (groupId) query.set("group_id", groupId);
+      if (sessionId) query.set("session_id", sessionId);
+      return api.get<Report>(`/reports?${query}`);
+    },
+    placeholderData: keepPreviousData,
+  });
+export const useReportOptions = () =>
+  useQuery({
+    queryKey: ["report-options"],
+    queryFn: () => api.get<ReportOptions>("/reports/options"),
+  });
+/** What needs doing and the week's figures: asked again every 10 seconds. */
+export const useOverview = () =>
+  useQuery({
+    queryKey: ["overview"],
+    queryFn: () => api.get<Overview>("/overview"),
+    refetchInterval: 10_000,
+  });
 export const useSystem = () =>
   useQuery({ queryKey: ["system"], queryFn: () => api.get<SystemInfo>("/system") });
+export const useDisk = () =>
+  useQuery({ queryKey: ["disk"], queryFn: () => api.get<DiskInfo>("/system/disk") });
 export const useBrowsers = () =>
   useQuery({ queryKey: ["browsers"], queryFn: () => api.get<Schemas["BrowsersOut"]>("/browsers") });
 

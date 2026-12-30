@@ -1,6 +1,6 @@
 [project]
 name = "fbcrawler"
-version = "0.1.0"
+dynamic = ["version"]
 description = "Facebook group crawler app"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -9,6 +9,7 @@ dependencies = [
     "playwright>=1.49,<2",
     "portalocker>=3,<4",
     "psutil>=7.2.2",
+    "pywebview>=6,<7; sys_platform == 'win32'",
     "sqlalchemy>=2,<3",
     "tzdata>=2024.1; sys_platform == 'win32'",
     "uvicorn>=0.58.0",
@@ -18,9 +19,15 @@ dependencies = [
 fbcrawler-probe = "fbcrawler.probe.cli:main"
 fbcrawler-app = "fbcrawler.api.cli:main"
 
+[project.gui-scripts]
+fbcrawler-desktop = "fbcrawler.desktop.app:main"
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
+
+[tool.hatch.version]
+path = "src/fbcrawler/__init__.py"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/fbcrawler"]
@@ -59,3 +66,7 @@ ignore = ["B008"]
 python_version = "3.12"
 strict = true
 files = ["src", "scripts"]
+
+[[tool.mypy.overrides]]
+module = ["webview", "webview.*"]
+ignore_missing_imports = true

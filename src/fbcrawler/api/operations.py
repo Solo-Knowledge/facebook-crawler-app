@@ -12,7 +12,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from uuid import UUID, uuid4
 
-from fbcrawler.api.schemas import JoinedGroup, Operation, OperationStatus
+from fbcrawler.api.schemas import ImportedOut, JoinedGroup, Operation, OperationStatus
 from fbcrawler.core.adapters.browser.installed import BrowserLaunchError
 from fbcrawler.core.adapters.browser.profile_lock import SessionBusyError
 from fbcrawler.core.application.sessions import SessionNotFoundError
@@ -33,6 +33,7 @@ class Outcome:
     message: str
     joined: list[JoinedGroup] | None = None
     complete: bool | None = None
+    imports: list[ImportedOut] | None = None
 
 
 Work = Callable[[], Awaitable[Outcome]]
@@ -125,6 +126,7 @@ class OperationManager:
                 "message": outcome.message,
                 "joined": outcome.joined,
                 "complete": outcome.complete,
+                "imports": outcome.imports,
             }
         )
 

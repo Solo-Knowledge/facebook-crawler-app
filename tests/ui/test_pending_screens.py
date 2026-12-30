@@ -6,12 +6,11 @@ from playwright.async_api import Locator, expect
 
 from tests.ui.conftest import LiveApp
 
-OPENERS = {"cookie-import", "crawl-profiles", "schedule", "backfill", "setup-wizard"}
-SAMPLES = ("overview", "reports", "upcoming", "failed-files")
+OPENERS = {"schedule", "backfill"}
+SAMPLES = ("upcoming", "failed-files")
 EXPECTED = {
-    "overview", "cookie-import", "session-pause", "group-toggle", "crawl-profiles", "schedule",
-    "upcoming", "failed-files", "backfill", "reports", "connections", "windows-task", "disk",
-    "worker-limits", "setup-wizard", "worker",
+    "schedule", "upcoming", "failed-files", "backfill", "windows-task",
+    "worker-limits", "worker",
 }  # fmt: skip
 SAMPLE_TEXT = "Dữ liệu mẫu, không phải kết quả thật"
 
@@ -103,15 +102,6 @@ async def test_worker_state_is_not_claimed(app_page: LiveApp) -> None:
     text = (await nav.inner_text()).lower()
     for claim in ("đang bật", "đang chạy", "hoạt động"):
         assert claim not in text
-
-
-async def test_app_opens_on_groups(app_page: LiveApp) -> None:
-    page = app_page.page
-    assert page.url.endswith("/#/nhom")
-    await expect(page.get_by_role("heading", level=1, name="Nhóm")).to_be_visible()
-    await expect(
-        page.get_by_role("navigation", name="Menu chính").locator('[aria-current="page"]')
-    ).to_have_text("Nhóm")
 
 
 async def test_overview_and_reports_are_screens_of_their_own(app_page: LiveApp) -> None:

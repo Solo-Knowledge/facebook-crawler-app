@@ -14,10 +14,6 @@ export function WorkerLimits() {
             Số lượt mỗi giờ mỗi session
             <input type="number" defaultValue={10} />
           </label>
-          <label className="pfield">
-            Giữ nhật ký (ngày)
-            <input type="number" defaultValue={90} />
-          </label>
         </div>
         <div className="actions left">
           <button type="button" className="primary">

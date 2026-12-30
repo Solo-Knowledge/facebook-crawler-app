@@ -3,15 +3,21 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 from datetime import UTC, datetime
+from pathlib import Path
 from uuid import UUID, uuid4
 
+import httpx
 import pytest
 
+from fbcrawler.api.routes import system
 from fbcrawler.core.adapters.browser.profile_lock import ProfileLock
 from fbcrawler.core.application.sessions import JoinedGroups, SessionNotFoundError
+from fbcrawler.core.config.settings import CrawlLimits
 from fbcrawler.core.domain.groups import GroupInfo
 from fbcrawler.core.domain.profiles import SessionCheck
+from fbcrawler.core.domain.results import RunResult
 from tests.api.conftest import Env
 
 GROUP = "https://www.facebook.com/groups/123/"
@@ -221,18 +227,140 @@ async def test_history_reads_runs_and_unknown_ones_are_not_found(env: Env) -> No
 
 async def test_setup_says_what_exists(env: Env) -> None:
     assert (await env.client.get("/api/setup")).json() == {
-        "browser": True,
+        "browser": False,  # saved, but never opened successfully
         "session": False,
         "group": False,
+        "run": False,
     }
-    env.set_browser(None)
+    env.set_tested("/opt/browser/chrome")
     session = env.make_session()
     await add_group(env, session)
+    assert (await env.client.get("/api/setup")).json()["session"] is False  # not checked yet
+    await env.services.sessions.start()
+    await env.services.accounts.set_status(session, "READY", datetime.now(UTC))
     assert (await env.client.get("/api/setup")).json() == {
-        "browser": False,
+        "browser": True,
         "session": True,
         "group": True,
+        "run": False,
     }
+    env.set_browser(None)
+    assert (await env.client.get("/api/setup")).json()["browser"] is False
+    env.set_browser("/other/chrome")  # a path that was not the one tested
+    assert (await env.client.get("/api/setup")).json()["browser"] is False
+
+
+async def seed_feed_run(env: Env, result: RunResult, *, finish: bool = True) -> None:
+    session = env.make_session()
+    target = await add_group(env, session)
+    runs = env.services.runs
+    run_id = await runs.start(target, uuid4(), {}, session_name="session-01")
+    step = await runs.start_step(run_id, "DISCOVER")
+    await runs.finish_step(step, result, "POST_BUDGET", {})
+    if finish:
+        await runs.finish(run_id)
+
+
+@pytest.mark.parametrize(
+    ("result", "finish", "expected"),
+    [
+        (RunResult.FIRST, True, True),
+        (RunResult.COMPLETE, True, True),
+        (RunResult.PARTIAL, True, True),
+        (RunResult.FAILED, True, False),
+        (RunResult.STOPPED, True, False),
+        (RunResult.FIRST, False, False),
+    ],
+)
+async def test_setup_run_needs_a_finished_run_that_read_posts(
+    env: Env, result: RunResult, finish: bool, expected: bool
+) -> None:
+    await seed_feed_run(env, result, finish=finish)
+    body = (await env.client.get("/api/setup")).json()
+    assert body["run"] is expected
+    # A finished run that read posts also proves the browser opens.
+    assert body["browser"] is expected
+
+
+async def test_browser_test_records_the_tested_path(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from fbcrawler.core.adapters.browser.installed import BrowserLaunchError
+
+    async def fake_try(path: str) -> str:
+        if path == "/bad":
+            raise BrowserLaunchError(path, None, "1", "Không tìm thấy trình duyệt")
+        return "Mở được"
+
+    monkeypatch.setattr(system, "try_browser", fake_try)
+    assert env.services.settings.load().tested_browser is None
+    failed = await env.client.post("/api/browsers/test", json={"path": "/bad"})
+    await wait_for(env, failed.json()["id"])
+    assert env.services.settings.load().tested_browser is None
+    started = await env.client.post("/api/browsers/test", json={"path": "/x/chrome"})
+    assert (await wait_for(env, started.json()["id"]))["status"] == "DONE"
+    saved = env.services.settings.load()
+    assert (saved.browser_path, saved.tested_browser) == ("/x/chrome", "/x/chrome")
+
+
+async def test_a_browser_that_works_is_not_saved_while_a_crawl_uses_another(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def fake_try(path: str) -> str:
+        return "Mở được"
+
+    monkeypatch.setattr(system, "try_browser", fake_try)
+    group = await add_group(env, env.make_session())
+    env.crawler.hold(group)
+    await env.client.post("/api/runs", json={"group_ids": [str(group)]})
+    await asyncio.sleep(0.05)
+    started = await env.client.post("/api/browsers/test", json={"path": "/x/chrome"})
+    ended = await wait_for(env, started.json()["id"])
+    assert ended["status"] == "FAILED" and "chưa lưu" in ended["message"]
+    saved = env.services.settings.load()
+    assert (saved.browser_path, saved.tested_browser) == ("/opt/browser/chrome", None)
+
+
+async def test_spaces_around_a_browser_path_do_not_undo_the_test(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tried: list[str] = []
+
+    async def fake_try(path: str) -> str:
+        tried.append(path)
+        return "Mở được"
+
+    monkeypatch.setattr(system, "try_browser", fake_try)
+    started = await env.client.post("/api/browsers/test", json={"path": "  /x/chrome "})
+    await wait_for(env, started.json()["id"])
+    body = {"browser_path": " /x/chrome  ", "headed_crawl": False}
+    assert (await env.client.put("/api/system", json=body)).status_code == 200
+    assert tried == ["/x/chrome"]
+    assert (await env.client.get("/api/setup")).json()["browser"] is True
+    blank = await env.client.post("/api/browsers/test", json={"path": "   "})
+    assert_error(blank, 422, "VALIDATION_ERROR")
+
+
+async def test_a_browser_test_that_ends_while_the_path_is_saved_is_kept(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def reset() -> None:  # the browser test ends while the sessions are reset
+        env.set_tested("/x/chrome")
+
+    monkeypatch.setattr(env.services.accounts, "reset_all", reset)
+    body = {"browser_path": "/x/chrome", "headed_crawl": False}
+    assert (await env.client.put("/api/system", json=body)).status_code == 200
+    saved = env.services.settings.load()
+    assert (saved.browser_path, saved.tested_browser) == ("/x/chrome", "/x/chrome")
+
+
+async def test_setup_run_is_not_forgotten_after_many_failed_runs(env: Env) -> None:
+    await seed_feed_run(env, RunResult.COMPLETE)
+    [target] = await env.services.targets.list()
+    for _ in range(205):
+        run_id = await env.services.runs.start(target.id, uuid4(), {}, session_name="s")
+        await env.services.runs.finish(run_id)
+    assert (await env.client.get("/api/setup")).json()["run"] is True
 
 
 async def test_check_runs_as_an_operation(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -371,7 +499,6 @@ def system_body(env: Env, **changes: object) -> dict[str, object]:
     body: dict[str, object] = {
         "browser_path": current.browser_path,
         "headed_crawl": current.headed_crawl,
-        "limits": dict(vars(current.limits)),
     }
     body.update(changes)
     return body
@@ -395,33 +522,18 @@ async def test_changing_the_browser_makes_every_session_unchecked(env: Env) -> N
     assert await statuses(env) == ["UNCHECKED", "UNCHECKED"]
 
 
-async def test_changing_the_limits_keeps_the_statuses(env: Env) -> None:
-    session = env.make_session()
-    await env.services.accounts.sync(env.services.store.list())
-    await env.services.accounts.set_status(session, "READY", datetime.now(UTC))
-    limits = dict(vars(env.services.settings.load().limits), max_posts=7)
-    response = await env.client.put("/api/system", json=system_body(env, limits=limits))
+async def test_system_no_longer_carries_limits(env: Env) -> None:
+    assert "limits" not in (await env.client.get("/api/system")).json()
+
+
+async def test_saving_the_system_keeps_the_limits_in_the_file(env: Env) -> None:
+    limits = CrawlLimits(max_posts=7)
+    current = env.services.settings.load()
+    env.services.settings.save(replace(current, limits=limits))
+    response = await env.client.put("/api/system", json=system_body(env, headed_crawl=True))
     assert response.status_code == 200
-    assert response.json()["limits"]["max_posts"] == 7
-    assert env.services.settings.load().limits.max_posts == 7
-    assert await statuses(env) == ["READY"]
-
-
-@pytest.mark.parametrize(
-    "name", ["max_posts", "max_scrolls", "max_comments_per_post", "step_seconds"]
-)
-async def test_a_limit_of_zero_is_refused(env: Env, name: str) -> None:
-    limits = dict(vars(env.services.settings.load().limits), **{name: 0})
-    response = await env.client.put("/api/system", json=system_body(env, limits=limits))
-    body = assert_error(response, 422, "VALIDATION_ERROR")
-    assert name in body["message"]
-    assert env.services.settings.load().limits == type(env.services.settings.load().limits)()
-
-
-async def test_comment_posts_may_be_zero(env: Env) -> None:
-    limits = dict(vars(env.services.settings.load().limits), comment_posts=0)
-    response = await env.client.put("/api/system", json=system_body(env, limits=limits))
-    assert response.status_code == 200
+    saved = env.services.settings.load()
+    assert saved.limits == limits and saved.headed_crawl is True
 
 
 async def test_system_says_where_the_data_is(env: Env) -> None:
@@ -432,8 +544,32 @@ async def test_system_says_where_the_data_is(env: Env) -> None:
     assert "sqlite:" not in str(body)
 
 
+async def test_the_data_folder_can_be_planned_and_cancelled(env: Env, tmp_path: Path) -> None:
+    chosen = tmp_path / "khac"
+    planned = await env.client.put("/api/system/database", json={"folder": f'"{chosen}"'})
+    assert planned.status_code == 200
+    assert planned.json()["next_database_path"] == str(chosen / "fbcrawler.db")
+    assert planned.json()["database_path"].startswith(str(env.services.paths.base))
+    # Saving other settings keeps the plan.
+    kept = await env.client.put("/api/system", json=system_body(env, headed_crawl=True))
+    assert kept.json()["next_database_path"] == str(chosen / "fbcrawler.db")
+    cancelled = await env.client.delete("/api/system/database")
+    assert cancelled.json()["next_database_path"] is None
+
+
+async def test_a_data_folder_that_cannot_be_used_is_refused(env: Env, tmp_path: Path) -> None:
+    async def put(folder: str) -> httpx.Response:
+        return await env.client.put("/api/system/database", json={"folder": folder})
+
+    assert_error(await put("tuong/doi"), 409, "BAD_DATA_FOLDER")
+    assert_error(await put(str(env.services.paths.base)), 409, "BAD_DATA_FOLDER")
+    (tmp_path / "co-san").mkdir()
+    (tmp_path / "co-san" / "fbcrawler.db").write_bytes(b"x")
+    assert_error(await put(str(tmp_path / "co-san")), 409, "DATABASE_EXISTS")
+    assert env.services.settings.load().next_database is None
+
+
 async def test_browser_test_is_an_operation(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
-    from fbcrawler.api.routes import system
 
     async def fake_try(path: str) -> str:
         assert path == "/x/chrome"
@@ -447,7 +583,6 @@ async def test_browser_test_is_an_operation(env: Env, monkeypatch: pytest.Monkey
 
 
 async def test_browser_list(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
-    from fbcrawler.api.routes import system
     from fbcrawler.core.adapters.browser.installed import InstalledBrowser
 
     monkeypatch.setattr(
@@ -594,3 +729,254 @@ async def test_history_returns_as_many_runs_as_asked(env: Env) -> None:
     assert len((await env.client.get("/api/runs?limit=2")).json()) == 2
     assert len((await env.client.get("/api/runs?limit=9")).json()) == 3
     assert_error(await env.client.get("/api/runs?limit=0"), 422, "VALIDATION_ERROR")
+
+
+# -- turning groups off and pausing sessions ----------------------------------------------------
+
+
+async def test_run_of_a_disabled_group_is_refused_and_names_it(env: Env) -> None:
+    session = env.make_session()
+    off = await add_group(env, session)
+    on = await add_group(env, session, "https://www.facebook.com/groups/456/")
+    response = await env.client.post(
+        "/api/groups/enabled", json={"group_ids": [str(off)], "enabled": False}
+    )
+    assert response.status_code == 204
+    body = assert_error(
+        await env.client.post("/api/runs", json={"group_ids": [str(on), str(off)]}),
+        409,
+        "GROUP_DISABLED",
+    )
+    assert "123" in body["message"] and "456" not in body["message"]
+    assert env.crawler.started == []
+    assert (await env.client.get("/api/queue")).json()["waiting"] == []
+    groups = {g["id"]: g["enabled"] for g in (await env.client.get("/api/groups")).json()}
+    assert groups == {str(off): False, str(on): True}
+
+
+async def test_run_with_a_paused_session_is_refused_and_names_the_groups(env: Env) -> None:
+    paused, active = env.make_session("1"), env.make_session("2")
+    first = await add_group(env, paused)
+    second = await add_group(env, active, "https://www.facebook.com/groups/456/")
+    await env.services.sessions.start()
+    response = await env.client.post(f"/api/sessions/{paused}/paused", json={"paused": True})
+    assert response.status_code == 204
+    listed = {s["id"]: s["paused"] for s in (await env.client.get("/api/sessions")).json()}
+    assert listed == {str(paused): True, str(active): False}
+    body = assert_error(
+        await env.client.post("/api/runs", json={"group_ids": [str(second), str(first)]}),
+        409,
+        "SESSION_PAUSED",
+    )
+    assert "123" in body["message"] and "456" not in body["message"]
+    assert env.crawler.started == []
+    await env.client.post(f"/api/sessions/{paused}/paused", json={"paused": False})
+    response = await env.client.post("/api/runs", json={"group_ids": [str(first)]})
+    assert response.status_code == 200
+
+
+async def test_pausing_an_unknown_session_is_not_found(env: Env) -> None:
+    assert_error(
+        await env.client.post(f"/api/sessions/{uuid4()}/paused", json={"paused": True}),
+        404,
+        "SESSION_NOT_FOUND",
+    )
+    assert_error(
+        await env.client.post(
+            "/api/groups/enabled", json={"group_ids": [str(uuid4())], "enabled": False}
+        ),
+        404,
+        "GROUP_NOT_FOUND",
+    )
+
+
+async def test_disabling_or_pausing_takes_waiting_groups_out_but_keeps_the_running_one(
+    env: Env,
+) -> None:
+    mine, other = env.make_session("1"), env.make_session("2")
+    running = await add_group(env, mine)
+    waiting = await add_group(env, mine, "https://www.facebook.com/groups/456/")
+    third = await add_group(env, other, "https://www.facebook.com/groups/789/")
+    await env.services.sessions.start()
+    env.crawler.hold(running)
+    await env.client.post(
+        "/api/runs", json={"group_ids": [str(running), str(waiting), str(third)]}
+    )
+    await asyncio.sleep(0.05)
+    await env.client.post(
+        "/api/groups/enabled", json={"group_ids": [str(waiting), str(running)], "enabled": False}
+    )
+    queue = (await env.client.get("/api/queue")).json()
+    assert queue["current"]["target_id"] == str(running)
+    assert [w["target_id"] for w in queue["waiting"]] == [str(third)]
+    await env.client.post(f"/api/sessions/{other}/paused", json={"paused": True})
+    queue = (await env.client.get("/api/queue")).json()
+    assert queue["current"]["target_id"] == str(running)
+    assert queue["waiting"] == []
+    await env.client.post("/api/queue/stop", json={"all": True})
+
+
+# -- importing cookies ------------------------------------------------------------------------
+
+LEAK = "synthetic-secret-cookie-value"
+
+
+async def test_import_cookies_reports_every_file_and_leaks_no_content(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from fbcrawler.core.application.sessions import ImportOutcome
+
+    async def fake_import(text: str) -> ImportOutcome:
+        if "bad" in text:
+            return ImportOutcome(False, None, "File không có cookie Facebook dùng được")
+        return ImportOutcome(True, uuid4(), "Đã nhập session-01")
+
+    monkeypatch.setattr(env.services.sessions, "import_cookies", fake_import)
+    files = [
+        {"name": n, "content": f"{c} {LEAK}"} for n, c in (("a", "ok"), ("b", "bad"), ("c", "ok"))
+    ]
+    started = await env.client.post("/api/sessions/import-cookies", json={"files": files})
+    assert started.status_code == 200
+    assert started.json()["kind"] == "cookie-import"
+    done = await wait_for(env, started.json()["id"])
+    assert done["status"] == "DONE"
+    assert [(i["file"], i["ok"]) for i in done["imports"]] == [  # type: ignore[attr-defined]
+        ("a", True),
+        ("b", False),
+        ("c", True),
+    ]
+    assert LEAK not in str(done)
+    assert LEAK not in started.text
+
+
+async def test_import_cookies_fails_when_no_file_worked(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from fbcrawler.core.application.sessions import ImportOutcome
+
+    async def refuse(text: str) -> ImportOutcome:
+        return ImportOutcome(False, None, "Cookie đã hết hạn hoặc bị từ chối")
+
+    monkeypatch.setattr(env.services.sessions, "import_cookies", refuse)
+    started = await env.client.post(
+        "/api/sessions/import-cookies", json={"files": [{"name": "a", "content": "x"}]}
+    )
+    done = await wait_for(env, started.json()["id"])
+    assert done["status"] == "FAILED"
+
+
+async def test_import_cookies_limits_and_browser(env: Env) -> None:
+    url = "/api/sessions/import-cookies"
+    one = {"name": "a", "content": LEAK}
+    for files in (
+        [],
+        [one] * 51,
+        [{"name": "a", "content": "x" * 1_000_001}],
+        [{"name": "a", "content": "é" * 600_000}],
+    ):
+        response = await env.client.post(url, json={"files": files})
+        assert_error(response, 422, "VALIDATION_ERROR")
+        assert LEAK not in response.text
+    env.set_browser(None)
+    assert_error(await env.client.post(url, json={"files": [one]}), 409, "BROWSER_NOT_SET")
+
+
+async def test_import_cookies_one_file_raising_does_not_stop_the_others(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from fbcrawler.core.application.sessions import ImportOutcome
+
+    async def fake_import(text: str) -> ImportOutcome:
+        if "boom" in text:
+            raise RuntimeError(f"driver said {LEAK}")
+        return ImportOutcome(True, uuid4(), "Đã nhập session-01")
+
+    monkeypatch.setattr(env.services.sessions, "import_cookies", fake_import)
+    files = [{"name": n, "content": c} for n, c in (("a", "ok"), ("b", "boom"), ("c", "ok"))]
+    started = await env.client.post("/api/sessions/import-cookies", json={"files": files})
+    done = await wait_for(env, started.json()["id"])
+    assert done["status"] == "DONE"
+    assert [(i["file"], i["ok"]) for i in done["imports"]] == [  # type: ignore[attr-defined]
+        ("a", True),
+        ("b", False),
+        ("c", True),
+    ]
+    assert LEAK not in str(done)
+
+
+# -- disk and logs ----------------------------------------------------------------------------
+
+
+async def test_disk_reports_free_total_and_used(env: Env) -> None:
+    (env.services.paths.base / "file.bin").write_bytes(b"x" * 100)
+    body = (await env.client.get("/api/system/disk")).json()
+    assert body["free_bytes"] > 0 and body["total_bytes"] >= body["free_bytes"]
+    assert body["used_bytes"] >= 100
+
+
+async def test_log_days_is_saved_and_old_logs_are_pruned_at_once(env: Env) -> None:
+    import os
+
+    logs = env.services.paths.logs
+    logs.mkdir(parents=True, exist_ok=True)
+    old = logs / "app.log.2020-01-01"
+    old.write_text("x", encoding="utf-8")
+    os.utime(old, (1_000_000, 1_000_000))
+    keep = logs / "app.log"
+    keep.write_text("x", encoding="utf-8")
+    assert (await env.client.get("/api/system")).json()["log_days"] == 90
+    response = await env.client.put("/api/system", json=system_body(env, log_days=30))
+    assert response.status_code == 200 and response.json()["log_days"] == 30
+    assert env.services.settings.load().log_days == 30
+    assert not old.exists() and keep.exists()
+
+
+async def test_saving_the_browser_and_headed_without_log_days_keeps_log_days(env: Env) -> None:
+    env.services.settings.save(replace(env.services.settings.load(), log_days=12))
+    body = system_body(env, headed_crawl=True)
+    response = await env.client.put("/api/system", json=body)
+    assert response.status_code == 200
+    saved = env.services.settings.load()
+    assert saved.log_days == 12 and saved.headed_crawl is True
+
+
+async def test_log_days_out_of_range_is_refused(env: Env) -> None:
+    for bad in (0, 3651):
+        response = await env.client.put("/api/system", json=system_body(env, log_days=bad))
+        assert response.status_code == 422
+
+
+async def test_open_logs_opens_the_folder(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+
+    opened: list[Path] = []
+    monkeypatch.setattr(system, "open_folder", opened.append)
+    response = await env.client.post("/api/system/open-logs")
+    assert response.status_code == 204
+    assert opened == [env.services.paths.logs] and env.services.paths.logs.is_dir()
+
+
+async def test_open_logs_failure_is_a_conflict(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+
+    def boom(path: Path) -> None:
+        raise OSError("no opener")
+
+    monkeypatch.setattr(system, "open_folder", boom)
+    assert_error(await env.client.post("/api/system/open-logs"), 409, "OPEN_FAILED")
+
+
+def test_open_folder_never_uses_a_shell(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    import subprocess
+    import sys
+
+    from fbcrawler.core.adapters import disk
+
+    seen: dict[str, object] = {}
+
+    def fake_popen(argv: object, **kwargs: object) -> None:
+        seen["argv"], seen["kwargs"] = argv, kwargs
+
+    monkeypatch.setattr(subprocess, "Popen", fake_popen)
+    monkeypatch.setattr(sys, "platform", "linux")
+    disk.open_folder(tmp_path)
+    assert seen["argv"] == ["xdg-open", str(tmp_path)]
+    assert not seen["kwargs"].get("shell")  # type: ignore[attr-defined]

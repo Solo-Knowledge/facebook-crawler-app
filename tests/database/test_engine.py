@@ -40,7 +40,7 @@ def test_reopening_an_existing_file_keeps_working(tmp_path: Path) -> None:
     with second() as session:
         assert session.query(Group).count() == 1
     with sqlite3.connect(tmp_path / "a.db") as raw:
-        assert raw.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 1
+        assert raw.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 2
 
 
 def test_other_schema_version_is_refused_and_file_is_untouched(tmp_path: Path) -> None:

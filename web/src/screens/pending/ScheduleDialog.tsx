@@ -1,10 +1,11 @@
 import { Dialog } from "../../components/Dialog";
 import { Pending } from "../../pending/Pending";
 
-/** The default values of section 7 of the design; nothing here is saved yet. */
+/** Stage 2 and 3 fields of section 7 of the design (schedule, hours, priority, media, backfill);
+ * the per-run limits moved to the crawl profiles. Nothing here is saved yet. */
 export function ScheduleDialog({ onClose }: { onClose: () => void }) {
   return (
-    <Dialog title="Lịch và giới hạn" onClose={onClose} wide>
+    <Dialog title="Đặt lịch" onClose={onClose} wide>
       <Pending feature="schedule">
         <div className="grid">
           <label className="pfield">
@@ -24,28 +25,8 @@ export function ScheduleDialog({ onClose }: { onClose: () => void }) {
             <input type="time" defaultValue="23:00" />
           </label>
           <label className="pfield">
-            Bình luận tối đa mỗi bài (tính cả trả lời)
-            <input type="number" defaultValue={100} />
-          </label>
-          <label className="pfield">
-            Số bài đọc bình luận mỗi việc
-            <input type="number" defaultValue={20} />
-          </label>
-          <label className="pfield">
             Ngừng cập nhật bình luận sau (ngày không có hoạt động mới)
             <input type="number" defaultValue={30} />
-          </label>
-          <label className="pfield">
-            Số bài mỗi lượt
-            <input type="number" defaultValue={50} />
-          </label>
-          <label className="pfield">
-            Số lần cuộn mỗi lượt
-            <input type="number" defaultValue={50} />
-          </label>
-          <label className="pfield">
-            Thời gian tối đa mỗi lượt (phút)
-            <input type="number" defaultValue={15} />
           </label>
           <label className="pfield">
             Ưu tiên
@@ -56,9 +37,6 @@ export function ScheduleDialog({ onClose }: { onClose: () => void }) {
             </select>
           </label>
         </div>
-        <label className="inline">
-          <input type="checkbox" defaultChecked /> Bình luận: bật
-        </label>
         <label className="inline">
           <input type="checkbox" defaultChecked /> Tải ảnh và video
         </label>
@@ -79,7 +57,7 @@ export function ScheduleDialog({ onClose }: { onClose: () => void }) {
         </div>
         <div className="actions">
           <button type="button" className="primary">
-            Lưu
+            Đặt lịch
           </button>
         </div>
       </Pending>

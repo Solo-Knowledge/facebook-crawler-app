@@ -65,6 +65,42 @@
         "title": "AssignBody",
         "type": "object"
       },
+      "AttentionOut": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "subject": {
+            "title": "Subject",
+            "type": "string"
+          },
+          "target_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Id"
+          }
+        },
+        "required": [
+          "code",
+          "subject",
+          "detail",
+          "target_id"
+        ],
+        "title": "AttentionOut",
+        "type": "object"
+      },
       "BrowserOut": {
         "properties": {
           "name": {
@@ -206,8 +242,154 @@
         "title": "CommentOut",
         "type": "object"
       },
+      "ConfigBody": {
+        "properties": {
+          "group_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Group Ids",
+            "type": "array"
+          },
+          "limits": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LimitsBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "profile_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile Id"
+          }
+        },
+        "required": [
+          "group_ids"
+        ],
+        "title": "ConfigBody",
+        "type": "object"
+      },
+      "CookieFile": {
+        "properties": {
+          "content": {
+            "maxLength": 1000000,
+            "title": "Content",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 500,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "content"
+        ],
+        "title": "CookieFile",
+        "type": "object"
+      },
+      "DatabaseMoveBody": {
+        "properties": {
+          "folder": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Folder",
+            "type": "string"
+          },
+          "use_existing": {
+            "default": false,
+            "title": "Use Existing",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "folder"
+        ],
+        "title": "DatabaseMoveBody",
+        "type": "object"
+      },
+      "DayRowOut": {
+        "properties": {
+          "counts": {
+            "$ref": "#/components/schemas/PostCountsOut"
+          },
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          }
+        },
+        "required": [
+          "day",
+          "counts"
+        ],
+        "title": "DayRowOut",
+        "type": "object"
+      },
+      "DiskOut": {
+        "properties": {
+          "free_bytes": {
+            "title": "Free Bytes",
+            "type": "integer"
+          },
+          "total_bytes": {
+            "title": "Total Bytes",
+            "type": "integer"
+          },
+          "used_bytes": {
+            "title": "Used Bytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "free_bytes",
+          "total_bytes",
+          "used_bytes"
+        ],
+        "title": "DiskOut",
+        "type": "object"
+      },
+      "EnabledBody": {
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "group_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Group Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "group_ids",
+          "enabled"
+        ],
+        "title": "EnabledBody",
+        "type": "object"
+      },
       "GroupOut": {
         "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
           "external_id": {
             "title": "External Id",
             "type": "string"
@@ -233,9 +415,35 @@
             "title": "Name",
             "type": "string"
           },
+          "own_limits": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LimitsBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "post_count": {
             "title": "Post Count",
             "type": "integer"
+          },
+          "profile_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile Id"
+          },
+          "profile_name": {
+            "title": "Profile Name",
+            "type": "string"
           },
           "session_id": {
             "anyOf": [
@@ -283,11 +491,43 @@
           "url",
           "session_id",
           "session_name",
+          "enabled",
+          "profile_id",
+          "profile_name",
+          "own_limits",
           "mark",
           "post_count",
           "state"
         ],
         "title": "GroupOut",
+        "type": "object"
+      },
+      "GroupRowOut": {
+        "properties": {
+          "counts": {
+            "$ref": "#/components/schemas/PostCountsOut"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "removed": {
+            "title": "Removed",
+            "type": "boolean"
+          },
+          "target_id": {
+            "format": "uuid",
+            "title": "Target Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "target_id",
+          "name",
+          "removed",
+          "counts"
+        ],
+        "title": "GroupRowOut",
         "type": "object"
       },
       "HTTPValidationError": {
@@ -301,6 +541,47 @@
           }
         },
         "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "ImportCookiesBody": {
+        "properties": {
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/CookieFile"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Files",
+            "type": "array"
+          }
+        },
+        "required": [
+          "files"
+        ],
+        "title": "ImportCookiesBody",
+        "type": "object"
+      },
+      "ImportedOut": {
+        "properties": {
+          "file": {
+            "title": "File",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "file",
+          "ok",
+          "message"
+        ],
+        "title": "ImportedOut",
         "type": "object"
       },
       "JoinedGroup": {
@@ -406,6 +687,20 @@
             "title": "Id",
             "type": "string"
           },
+          "imports": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ImportedOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Imports"
+          },
           "joined": {
             "anyOf": [
               {
@@ -463,6 +758,87 @@
         ],
         "title": "OperationStatus",
         "type": "string"
+      },
+      "OverviewOut": {
+        "properties": {
+          "attention": {
+            "items": {
+              "$ref": "#/components/schemas/AttentionOut"
+            },
+            "title": "Attention",
+            "type": "array"
+          },
+          "today": {
+            "$ref": "#/components/schemas/PostCountsOut"
+          },
+          "week": {
+            "items": {
+              "$ref": "#/components/schemas/DayRowOut"
+            },
+            "title": "Week",
+            "type": "array"
+          }
+        },
+        "required": [
+          "attention",
+          "today",
+          "week"
+        ],
+        "title": "OverviewOut",
+        "type": "object"
+      },
+      "PausedBody": {
+        "properties": {
+          "paused": {
+            "title": "Paused",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "paused"
+        ],
+        "title": "PausedBody",
+        "type": "object"
+      },
+      "PostCountsOut": {
+        "properties": {
+          "changed": {
+            "title": "Changed",
+            "type": "integer"
+          },
+          "comments_new": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comments New"
+          },
+          "new": {
+            "title": "New",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "unchanged": {
+            "title": "Unchanged",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "new",
+          "changed",
+          "unchanged",
+          "total",
+          "comments_new"
+        ],
+        "title": "PostCountsOut",
+        "type": "object"
       },
       "PostDetailOut": {
         "properties": {
@@ -570,6 +946,56 @@
           "truncated"
         ],
         "title": "PostOut",
+        "type": "object"
+      },
+      "ProfileBody": {
+        "properties": {
+          "limits": {
+            "$ref": "#/components/schemas/LimitsBody"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "limits"
+        ],
+        "title": "ProfileBody",
+        "type": "object"
+      },
+      "ProfileOut": {
+        "properties": {
+          "group_count": {
+            "title": "Group Count",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_default": {
+            "title": "Is Default",
+            "type": "boolean"
+          },
+          "limits": {
+            "$ref": "#/components/schemas/LimitsBody"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "limits",
+          "is_default",
+          "group_count"
+        ],
+        "title": "ProfileOut",
         "type": "object"
       },
       "ProgressOut": {
@@ -754,6 +1180,135 @@
         "title": "RemoveBody",
         "type": "object"
       },
+      "ReportGroupOption": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "removed": {
+            "title": "Removed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "removed"
+        ],
+        "title": "ReportGroupOption",
+        "type": "object"
+      },
+      "ReportOptionsOut": {
+        "properties": {
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/ReportGroupOption"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "sessions": {
+            "items": {
+              "$ref": "#/components/schemas/ReportSessionOption"
+            },
+            "title": "Sessions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "groups",
+          "sessions"
+        ],
+        "title": "ReportOptionsOut",
+        "type": "object"
+      },
+      "ReportOut": {
+        "properties": {
+          "days": {
+            "items": {
+              "$ref": "#/components/schemas/DayRowOut"
+            },
+            "title": "Days",
+            "type": "array"
+          },
+          "figures": {
+            "$ref": "#/components/schemas/RunFiguresOut"
+          },
+          "files_new": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Files New"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/GroupRowOut"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "late_runs": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Late Runs"
+          },
+          "previous": {
+            "$ref": "#/components/schemas/RunFiguresOut"
+          },
+          "sessions": {
+            "items": {
+              "$ref": "#/components/schemas/SessionRowOut"
+            },
+            "title": "Sessions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "days",
+          "groups",
+          "sessions",
+          "figures",
+          "previous"
+        ],
+        "title": "ReportOut",
+        "type": "object"
+      },
+      "ReportSessionOption": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "ReportSessionOption",
+        "type": "object"
+      },
       "RunBody": {
         "properties": {
           "group_ids": {
@@ -770,6 +1325,71 @@
           "group_ids"
         ],
         "title": "RunBody",
+        "type": "object"
+      },
+      "RunFiguresOut": {
+        "properties": {
+          "average_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Average Seconds"
+          },
+          "comments": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Comments",
+            "type": "object"
+          },
+          "feed": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Feed",
+            "type": "object"
+          },
+          "runs": {
+            "title": "Runs",
+            "type": "integer"
+          },
+          "top_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Top Reason"
+          },
+          "top_reason_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Top Reason Text"
+          }
+        },
+        "required": [
+          "runs",
+          "feed",
+          "comments",
+          "average_seconds",
+          "top_reason",
+          "top_reason_text"
+        ],
+        "title": "RunFiguresOut",
         "type": "object"
       },
       "RunOut": {
@@ -864,6 +1484,10 @@
             "title": "Name",
             "type": "string"
           },
+          "paused": {
+            "title": "Paused",
+            "type": "boolean"
+          },
           "status": {
             "title": "Status",
             "type": "string"
@@ -876,9 +1500,38 @@
           "status",
           "checked_at",
           "group_count",
+          "paused",
           "busy"
         ],
         "title": "SessionOut",
+        "type": "object"
+      },
+      "SessionRowOut": {
+        "properties": {
+          "counts": {
+            "$ref": "#/components/schemas/PostCountsOut"
+          },
+          "group_count": {
+            "title": "Group Count",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "session_id": {
+            "format": "uuid",
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "name",
+          "group_count",
+          "counts"
+        ],
+        "title": "SessionRowOut",
         "type": "object"
       },
       "SetupOut": {
@@ -891,6 +1544,10 @@
             "title": "Group",
             "type": "boolean"
           },
+          "run": {
+            "title": "Run",
+            "type": "boolean"
+          },
           "session": {
             "title": "Session",
             "type": "boolean"
@@ -899,7 +1556,8 @@
         "required": [
           "browser",
           "session",
-          "group"
+          "group",
+          "run"
         ],
         "title": "SetupOut",
         "type": "object"
@@ -995,21 +1653,46 @@
             ],
             "title": "Database Path"
           },
+          "database_problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Database Problem"
+          },
           "headed_crawl": {
             "title": "Headed Crawl",
             "type": "boolean"
           },
-          "limits": {
-            "$ref": "#/components/schemas/LimitsBody"
+          "log_days": {
+            "title": "Log Days",
+            "type": "integer"
+          },
+          "next_database_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Database Path"
           }
         },
         "required": [
           "browser_path",
           "headed_crawl",
-          "limits",
+          "log_days",
           "data_dir",
           "database_kind",
-          "database_path"
+          "database_path",
+          "next_database_path",
+          "database_problem"
         ],
         "title": "SystemOut",
         "type": "object"
@@ -1031,14 +1714,23 @@
             "title": "Headed Crawl",
             "type": "boolean"
           },
-          "limits": {
-            "$ref": "#/components/schemas/LimitsBody"
+          "log_days": {
+            "anyOf": [
+              {
+                "maximum": 3650.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Log Days"
           }
         },
         "required": [
           "browser_path",
-          "headed_crawl",
-          "limits"
+          "headed_crawl"
         ],
         "title": "SystemUpdate",
         "type": "object"
@@ -1236,6 +1928,68 @@
         "summary": "Assign"
       }
     },
+    "/api/groups/config": {
+      "post": {
+        "operationId": "set_config_api_groups_config_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfigBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Config"
+      }
+    },
+    "/api/groups/enabled": {
+      "post": {
+        "operationId": "set_enabled_api_groups_enabled_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EnabledBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Enabled"
+      }
+    },
     "/api/groups/remove": {
       "post": {
         "operationId": "remove_api_groups_remove_post",
@@ -1347,6 +2101,24 @@
         "summary": "Cancel Operation"
       }
     },
+    "/api/overview": {
+      "get": {
+        "operationId": "overview_api_overview_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OverviewOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Overview"
+      }
+    },
     "/api/posts/{post_id}": {
       "get": {
         "operationId": "get_post_api_posts__post_id__get",
@@ -1385,6 +2157,162 @@
           }
         },
         "summary": "Get Post"
+      }
+    },
+    "/api/profiles": {
+      "get": {
+        "operationId": "list_profiles_api_profiles_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ProfileOut"
+                  },
+                  "title": "Response List Profiles Api Profiles Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Profiles"
+      },
+      "post": {
+        "operationId": "create_profile_api_profiles_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProfileBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Profile"
+      }
+    },
+    "/api/profiles/{profile_id}": {
+      "delete": {
+        "operationId": "delete_profile_api_profiles__profile_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "profile_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Profile Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "replacement",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Replacement"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Profile"
+      },
+      "put": {
+        "operationId": "update_profile_api_profiles__profile_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "profile_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Profile Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProfileBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Profile"
       }
     },
     "/api/queue": {
@@ -1441,6 +2369,108 @@
           }
         },
         "summary": "Stop Queue"
+      }
+    },
+    "/api/reports": {
+      "get": {
+        "operationId": "report_api_reports_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "start",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "title": "Start",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "end",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "title": "End",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "group_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Group Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "session_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Session Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Report"
+      }
+    },
+    "/api/reports/options": {
+      "get": {
+        "operationId": "options_api_reports_options_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportOptionsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Options"
       }
     },
     "/api/runs": {
@@ -1632,6 +2662,44 @@
         "summary": "List Sessions"
       }
     },
+    "/api/sessions/import-cookies": {
+      "post": {
+        "operationId": "import_cookies_api_sessions_import_cookies_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportCookiesBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Operation"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Import Cookies"
+      }
+    },
     "/api/sessions/login": {
       "post": {
         "operationId": "login_api_sessions_login_post",
@@ -1783,6 +2851,49 @@
         "summary": "Joined Groups"
       }
     },
+    "/api/sessions/{session_id}/paused": {
+      "post": {
+        "operationId": "set_paused_api_sessions__session_id__paused_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Session Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PausedBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Paused"
+      }
+    },
     "/api/setup": {
       "get": {
         "operationId": "setup_api_setup_get",
@@ -1853,6 +2964,90 @@
           }
         },
         "summary": "Put System"
+      }
+    },
+    "/api/system/database": {
+      "delete": {
+        "operationId": "cancel_database_move_api_system_database_delete",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Cancel Database Move"
+      },
+      "put": {
+        "description": "Plan the move of the data file; the next start does it.",
+        "operationId": "put_database_api_system_database_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DatabaseMoveBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Database"
+      }
+    },
+    "/api/system/disk": {
+      "get": {
+        "operationId": "get_disk_api_system_disk_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiskOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Disk"
+      }
+    },
+    "/api/system/open-logs": {
+      "post": {
+        "operationId": "open_logs_api_system_open_logs_post",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Open Logs"
       }
     }
   }

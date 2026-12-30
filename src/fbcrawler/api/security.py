@@ -74,7 +74,7 @@ def make_guard(
             return error(
                 401,
                 "UNAUTHORIZED",
-                "Thiếu hoặc sai mã truy cập; hãy mở lại app bằng địa chỉ trong cửa sổ lệnh",
+                "Thiếu hoặc sai mã truy cập; hãy mở lại app",
             )
         try:
             return await call_next(request)

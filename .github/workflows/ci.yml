@@ -7,6 +7,8 @@ on:
     branches: [main]
     paths:
       - src/**
+      # Holds only the version: changing it alone starts no run.
+      - "!src/fbcrawler/__init__.py"
       - tests/**
       - scripts/**
       - packaging/**
@@ -20,6 +22,8 @@ on:
     branches: [main]
     paths:
       - src/**
+      # Holds only the version: changing it alone starts no run.
+      - "!src/fbcrawler/__init__.py"
       - tests/**
       - scripts/**
       - packaging/**
@@ -50,6 +54,7 @@ jobs:
       - run: uv run --locked ruff check .
       - run: uv run --locked ruff format --check .
       - run: uv run --locked mypy
+      - run: uv run --locked mypy --platform win32
 
   unit:
     strategy:

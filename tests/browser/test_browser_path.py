@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 from playwright.async_api import BrowserType, async_playwright
 
+from fbcrawler.core.adapters.browser import installed
 from fbcrawler.core.adapters.browser.installed import (
     BrowserLaunchError,
     find_browsers,
@@ -126,6 +127,15 @@ async def test_closing_after_a_kill_frees_the_lock(tmp_path: Path, chromium_path
 async def test_try_browser_accepts_a_real_browser(chromium_path: str) -> None:
     note = await try_browser(chromium_path)
     assert "ẩn" in note
+
+
+async def test_another_version_that_works_is_accepted_and_named(
+    chromium_path: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Playwright's own Chromium has no version folder to read on Windows.
+    monkeypatch.setattr(installed, "browser_version", lambda path: "159.0.1.2")
+    monkeypatch.setattr(installed, "supported_version", lambda: "999.0.0.0")
+    assert "khác 999.0.0.0 của app nhưng vẫn dùng được" in await try_browser(chromium_path)
 
 
 async def test_try_browser_names_the_mode_that_failed(

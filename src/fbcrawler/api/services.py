@@ -11,7 +11,10 @@ from fbcrawler.api.operations import OperationManager
 from fbcrawler.core.adapters.browser.runtime import BrowserRuntime
 from fbcrawler.core.adapters.database.accounts import AccountRepository
 from fbcrawler.core.adapters.database.content import ContentRepository
-from fbcrawler.core.adapters.database.engine import SessionFactory, open_database
+from fbcrawler.core.adapters.database.engine import SessionFactory
+from fbcrawler.core.adapters.database.location import open_configured
+from fbcrawler.core.adapters.database.profiles import ProfileRepository
+from fbcrawler.core.adapters.database.reports import ReportRepository
 from fbcrawler.core.adapters.database.runs import RunRepository
 from fbcrawler.core.adapters.database.targets import TargetRepository
 from fbcrawler.core.adapters.session_store import SessionStore
@@ -30,18 +33,22 @@ class Services:
     store: SessionStore
     accounts: AccountRepository
     targets: TargetRepository
+    profiles: ProfileRepository
     runs: RunRepository
     content: ContentRepository
+    reports: ReportRepository
     runtime: BrowserRuntime
     sessions: SessionService
     queue: CrawlQueue
     operations: OperationManager
+    database_problem: str | None = None  # why a planned move of the data did not happen
 
     async def start(self) -> None:
         """Close what a crash left open, then bring the sessions in line with the disk.
 
         Only the process that holds `app.lock` may call this: it ends every unfinished run.
         """
+        await self.profiles.ensure_default(self.settings.load().limits)
         await self.runs.interrupt_unfinished()
         await self.sessions.start()
 
@@ -56,16 +63,18 @@ class Services:
 def build_services(paths: Paths, crawler: Crawler | None = None) -> Services:
     """Open the database and make the services; `crawler` is replaced only by tests.
 
-    Raises SettingsError, UnsupportedDatabaseError or SchemaMismatchError.
+    Raises SettingsError, DatabaseOpenError, UnsupportedDatabaseError, SchemaMismatchError or UpgradeError.
     """
     paths.base.mkdir(parents=True, exist_ok=True)
     settings = SettingsStore(paths)
-    database = open_database(settings.load().database_url)
+    database, database_problem = open_configured(settings)
     store = SessionStore(paths)
     accounts = AccountRepository(database, platform.node() or "local")
     targets = TargetRepository(database)
+    profiles = ProfileRepository(database)
     runs = RunRepository(database)
     content = ContentRepository(database)
+    reports = ReportRepository(database)
     runtime = BrowserRuntime(paths, browser_path=lambda: settings.load().browser_path)
     sessions = SessionService(paths, runtime, store, accounts, targets)
 
@@ -77,9 +86,12 @@ def build_services(paths: Paths, crawler: Crawler | None = None) -> Services:
         return None if stored is None else store.folder(stored.id) / stored.browser_dir
 
     queue = CrawlQueue(
-        crawler or GroupCrawler(runtime, sessions, targets, content, runs), settings, profile_dir
+        crawler or GroupCrawler(runtime, sessions, targets, content, runs),
+        settings,
+        profile_dir,
+        profiles.limits_of,
     )
     return Services(
-        paths, settings, database, store, accounts, targets, runs, content, runtime,
-        sessions, queue, OperationManager(),
+        paths, settings, database, store, accounts, targets, profiles, runs, content, reports,
+        runtime, sessions, queue, OperationManager(), database_problem,
     )  # fmt: skip

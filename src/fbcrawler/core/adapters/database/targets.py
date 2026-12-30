@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from fbcrawler.core.adapters.database.engine import SessionFactory
 from fbcrawler.core.adapters.database.models import CrawlTarget, Group, Post
 from fbcrawler.core.adapters.database.unit import transact
+from fbcrawler.core.config.settings import CrawlLimits
 from fbcrawler.core.domain.groups import GroupInfo
 
 
@@ -24,6 +25,9 @@ class Target:
     name: str
     url: str
     session_id: UUID | None
+    enabled: bool
+    profile_id: UUID | None  # None: the default profile
+    own_limits: CrawlLimits | None  # set instead of a profile
     mark: datetime | None
     post_count: int
 
@@ -50,6 +54,21 @@ class TargetRepository:
 
     async def assign(self, target_ids: Sequence[UUID], session_id: UUID | None) -> None:
         await transact(self._factory, lambda s: _assign(s, target_ids, session_id), write=True)
+
+    async def set_profile(self, target_ids: Sequence[UUID], profile_id: UUID) -> None:
+        """Use a profile; the group's own limits, if any, are dropped."""
+        await transact(
+            self._factory, lambda s: _set_limits(s, target_ids, profile_id, None), write=True
+        )
+
+    async def set_own_limits(self, target_ids: Sequence[UUID], limits: CrawlLimits) -> None:
+        """Use limits of the group's own; its profile, if any, is dropped."""
+        await transact(
+            self._factory, lambda s: _set_limits(s, target_ids, None, limits), write=True
+        )
+
+    async def set_enabled(self, target_ids: Sequence[UUID], enabled: bool) -> None:
+        await transact(self._factory, lambda s: _set_enabled(s, target_ids, enabled), write=True)
 
     async def unassign_session(self, session_id: UUID) -> None:
         await transact(self._factory, lambda s: _unassign(s, session_id), write=True)
@@ -123,6 +142,9 @@ def _select(session: Session, target_id: UUID | None) -> list[Target]:
             name=group.name,
             url=group.canonical_url,
             session_id=_session_of(target),
+            enabled=target.enabled,
+            profile_id=_profile_of(target),
+            own_limits=_own_limits_of(target),
             mark=_mark_of(target),
             post_count=count,
         )
@@ -133,6 +155,35 @@ def _select(session: Session, target_id: UUID | None) -> list[Target]:
 def _session_of(target: CrawlTarget) -> UUID | None:
     value = target.config.get("session_id")
     return UUID(value) if isinstance(value, str) else None
+
+
+def _profile_of(target: CrawlTarget) -> UUID | None:
+    value = target.config.get("profile_id")
+    return UUID(value) if isinstance(value, str) else None
+
+
+def _own_limits_of(target: CrawlTarget) -> CrawlLimits | None:
+    value = target.config.get("own_limits")
+    if not isinstance(value, dict):
+        return None
+    fields = set(CrawlLimits.__dataclass_fields__)
+    known = {k: v for k, v in value.items() if k in fields and isinstance(v, int)}
+    return CrawlLimits(**known)
+
+
+def _set_limits(
+    session: Session,
+    target_ids: Sequence[UUID],
+    profile_id: UUID | None,
+    own: CrawlLimits | None,
+) -> None:
+    for target in session.scalars(select(CrawlTarget).where(CrawlTarget.id.in_(target_ids))):
+        config = {k: v for k, v in target.config.items() if k not in ("profile_id", "own_limits")}
+        if profile_id is not None:
+            config["profile_id"] = str(profile_id)
+        if own is not None:
+            config["own_limits"] = asdict(own)
+        target.config = config
 
 
 def _mark_of(target: CrawlTarget) -> datetime | None:
@@ -155,6 +206,11 @@ def _set_session(target: CrawlTarget, session_id: UUID | None) -> None:
 def _assign(session: Session, target_ids: Sequence[UUID], session_id: UUID | None) -> None:
     for target in session.scalars(select(CrawlTarget).where(CrawlTarget.id.in_(target_ids))):
         _set_session(target, session_id)
+
+
+def _set_enabled(session: Session, target_ids: Sequence[UUID], enabled: bool) -> None:
+    for target in session.scalars(select(CrawlTarget).where(CrawlTarget.id.in_(target_ids))):
+        target.enabled = enabled
 
 
 def _unassign(session: Session, session_id: UUID) -> None:

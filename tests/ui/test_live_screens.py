@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import UTC, datetime
 from uuid import uuid4
 
 import pytest
@@ -10,6 +11,7 @@ from playwright.async_api import expect
 
 from fbcrawler.api.schemas import ApiError
 from fbcrawler.core.application.sessions import JoinedGroups
+from fbcrawler.core.config.settings import AppSettings
 from fbcrawler.core.domain.groups import GroupInfo
 from fbcrawler.core.domain.observations import ActorDraft, Observation, PostDraft
 from fbcrawler.core.domain.results import RunResult
@@ -47,8 +49,17 @@ async def test_first_open_shows_the_next_step(app_page: LiveApp) -> None:
     await expect(current).to_contain_text("Chọn trình duyệt")
     live.set_browser("/opt/browser/chrome")
     await page.reload()
+    # A saved path is not enough: it counts once the browser has opened.
+    await expect(page.locator('[aria-current="step"]')).to_contain_text("Chọn trình duyệt")
+    settings = live.services.settings.load()
+    live.services.settings.save(
+        AppSettings(**{**settings.__dict__, "tested_browser": "/opt/browser/chrome"})
+    )
+    await page.reload()
     await expect(page.locator('[aria-current="step"]')).to_contain_text("Đăng nhập tài khoản")
     session = live.make_session()
+    await live.services.sessions.start()
+    await live.services.accounts.set_status(session, "READY", datetime.now(UTC))
     await page.reload()
     await expect(page.locator('[aria-current="step"]')).to_contain_text("Thêm nhóm")
     await live.add_group(session)
@@ -235,6 +246,26 @@ async def test_server_gone_is_shown(app_page: LiveApp) -> None:
     await expect(page.get_by_text("Mất kết nối với app")).to_have_count(0)
     await asyncio.to_thread(live.stop_server)
     await expect(page.get_by_text("Mất kết nối với app")).to_be_visible(timeout=6000)
+    # The app may run in its own window, where there is no console to point to.
+    await expect(page.get_by_role("alert")).to_have_text("Mất kết nối với app. Hãy mở lại app.")
+
+
+async def test_links_to_other_sites_open_outside_the_app(app_page: LiveApp) -> None:
+    """In the app window a new window goes to the default browser, so such links need one."""
+    page = app_page.page
+    before = page.url
+    await page.evaluate(
+        """() => {
+            const link = document.createElement("a");
+            link.href = "https://example.invalid/groups/1/";
+            link.textContent = "Nhóm ngoài";
+            document.querySelector("main").append(link);
+        }"""
+    )
+    async with page.context.expect_page() as popup:
+        await page.get_by_role("link", name="Nhóm ngoài").click()
+    await (await popup.value).close()
+    assert page.url == before
 
 
 async def test_no_console_errors_on_any_screen(app_page: LiveApp) -> None:

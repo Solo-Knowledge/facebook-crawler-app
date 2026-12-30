@@ -308,6 +308,7 @@ async def test_one_broken_post_does_not_stop_the_comments(
 
     monkeypatch.setattr(BrowserRuntime, "refresh_comments", refresh)
     view = await world.crawl()
+    assert len(view.steps) == 2, outline(view)  # says why the feed step was the last
     discover, comments_step = view.steps
     assert discover.result is RunResult.FIRST
     assert comments_step.result is RunResult.PARTIAL

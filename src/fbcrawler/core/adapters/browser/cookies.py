@@ -2,16 +2,41 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
+
+SESSION_COOKIE_DAYS = 365
 
 
 def read_netscape(path: Path, now: datetime | None = None) -> list[dict[str, object]]:
-    """Parse Netscape/Mozilla cookies.txt file into Playwright cookie dicts."""
+    """Parse a Netscape/Mozilla cookies.txt file into Playwright cookie dicts."""
+    return parse_netscape(path.read_text(encoding="utf-8", errors="replace"), now)
+
+
+def _is_facebook(domain: str) -> bool:
+    host = domain.strip().lstrip(".").lower()
+    return host == "facebook.com" or host.endswith(".facebook.com")
+
+
+def facebook_cookies(cookies: list[dict[str, object]], now: datetime) -> list[dict[str, object]]:
+    """Keep the cookies of facebook.com and its subdomains, none of them a session cookie.
+
+    Chromium drops a cookie without expiry when it closes, so one gets now + 365 days.
+    """
+    later = (now + timedelta(days=SESSION_COOKIE_DAYS)).timestamp()
+    kept: list[dict[str, object]] = []
+    for cookie in cookies:
+        if not _is_facebook(str(cookie.get("domain", ""))):
+            continue
+        kept.append({**cookie, "expires": cookie.get("expires", later)})
+    return kept
+
+
+def parse_netscape(text: str, now: datetime | None = None) -> list[dict[str, object]]:
+    """Parse the text of a Netscape/Mozilla cookies.txt file into Playwright cookie dicts."""
     current_time = now or datetime.now(UTC)
     now_ts = current_time.timestamp()
 
-    text = path.read_text(encoding="utf-8", errors="replace")
     cookies: list[dict[str, object]] = []
 
     for raw_line in text.splitlines():
@@ -62,6 +87,6 @@ def read_netscape(path: Path, now: datetime | None = None) -> list[dict[str, obj
         cookies.append(cookie_dict)
 
     if not cookies:
-        raise ValueError(f"No valid cookies found in {path.name}")
+        raise ValueError("No valid cookies found")
 
     return cookies

@@ -27,6 +27,7 @@ STATUSES = frozenset({"READY", "LOGIN_REQUIRED", "CHALLENGED", UNCHECKED})
 class SessionStatus:
     status: str
     checked_at: datetime | None
+    paused: bool = False
 
 
 class AccountRepository:
@@ -53,6 +54,10 @@ class AccountRepository:
             ),
             write=True,
         )
+
+    async def set_paused(self, session_id: UUID, paused: bool) -> None:
+        """Pause or resume a session; its login status is not touched."""
+        await transact(self._factory, lambda s: self._pause(s, session_id, paused), write=True)
 
     async def statuses(self) -> dict[UUID, SessionStatus]:
         return await transact(self._factory, self._read, write=False)
@@ -125,9 +130,18 @@ class AccountRepository:
                 return
         raise LookupError("Session chưa được đồng bộ vào database")
 
+    def _pause(self, session: Session, session_id: UUID, paused: bool) -> None:
+        for row in self._profiles(session):
+            if row.local_profile_key == str(session_id):
+                row.paused = paused
+                return
+        raise LookupError("Session chưa được đồng bộ vào database")
+
     def _read(self, session: Session) -> dict[UUID, SessionStatus]:
         return {
-            UUID(row.local_profile_key): SessionStatus(row.session_status, row.last_checked_at)
+            UUID(row.local_profile_key): SessionStatus(
+                row.session_status, row.last_checked_at, row.paused
+            )
             for row in self._profiles(session)
         }
 

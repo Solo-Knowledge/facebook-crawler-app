@@ -1,15 +1,23 @@
 import { useState } from "react";
 import { ApiError, api } from "../api/client";
-import { useAction, useGroups, useQueue, useSetup, type Group } from "../api/queries";
+import {
+  useAction,
+  useGroups,
+  useProfiles,
+  useQueue,
+  useSessions,
+  useSetup,
+  type Group,
+} from "../api/queries";
 import { Confirm } from "../components/Confirm";
 import { Table } from "../components/Table";
 import { Tag } from "../components/Tag";
 import { formatTime } from "../format";
 import { hrefOf } from "../route";
 import { AddGroups } from "./dialogs/AddGroups";
-import { Pending } from "../pending/Pending";
 import { AssignSession } from "./dialogs/AssignSession";
-import { ProfilesDialog } from "./pending/ProfilesDialog";
+import { GroupConfig } from "./dialogs/GroupConfig";
+import { ProfilesDialog } from "./dialogs/ProfilesDialog";
 import { ScheduleDialog } from "./pending/ScheduleDialog";
 
 const STEPS = [
@@ -49,11 +57,13 @@ function NextSteps() {
 export function Groups() {
   const groups = useGroups();
   const queue = useQueue();
+  const sessions = useSessions();
+  const profiles = useProfiles();
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [adding, setAdding] = useState(false);
   const [assigning, setAssigning] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [dialog, setDialog] = useState<"profiles" | "schedule" | null>(null);
+  const [dialog, setDialog] = useState<"profiles" | "schedule" | "config" | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
 
   const rows = groups.data ?? [];
@@ -86,6 +96,18 @@ export function Groups() {
     ["groups", "setup"],
   );
 
+  const switchTo = useAction(
+    async (enabled: boolean) => {
+      setProblem(null);
+      try {
+        await api.post("/groups/enabled", { group_ids: chosen.map((group) => group.id), enabled });
+      } catch (error) {
+        setProblem(error instanceof ApiError ? error.message : "Không đổi được trạng thái nhóm");
+      }
+    },
+    ["groups", "queue"],
+  );
+
   const toggle = (id: string, on: boolean) => {
     const next = new Set(selected);
     if (on) next.add(id);
@@ -93,7 +115,25 @@ export function Groups() {
     setSelected(next);
   };
 
+  const pausedIds = new Set((sessions.data ?? []).filter((s) => s.paused).map((s) => s.id));
+  const configOf = (group: Group) => {
+    const limits =
+      group.own_limits ?? profiles.data?.find((p) => p.id === group.profile_id)?.limits ??
+      profiles.data?.find((p) => p.is_default)?.limits;
+    return (
+      <>
+        <div>{group.own_limits ? "Tự đặt riêng" : group.profile_name}</div>
+        {limits && (
+          <div className="muted">
+            {limits.max_posts} bài · {Math.round(limits.step_seconds / 60)} phút
+          </div>
+        )}
+      </>
+    );
+  };
+
   const stateOf = (group: Group) => {
+    if (!group.enabled) return <Tag tone="mute">Đã tắt</Tag>;
     const current = queue.data?.current;
     if (group.state === "RUNNING" && current?.target_id === group.id) {
       const progress = current.progress;
@@ -116,11 +156,11 @@ export function Groups() {
       <div className="page-head">
         <h1>Nhóm</h1>
         <div className="actions">
-          <button type="button" data-opens="crawl-profiles" onClick={() => setDialog("profiles")}>
+          <button type="button" onClick={() => setDialog("profiles")}>
             Bộ cấu hình
           </button>
           <button type="button" data-opens="schedule" onClick={() => setDialog("schedule")}>
-            Đặt lịch và giới hạn
+            Đặt lịch
           </button>
           <button type="button" className="primary" onClick={() => setAdding(true)}>
             Thêm nhóm
@@ -139,6 +179,23 @@ export function Groups() {
         >
           Chạy ngay
         </button>
+        <button
+          type="button"
+          disabled={chosen.length === 0 || switchTo.isPending}
+          onClick={() => switchTo.mutate(true)}
+        >
+          Bật
+        </button>
+        <button
+          type="button"
+          disabled={chosen.length === 0 || switchTo.isPending}
+          onClick={() => switchTo.mutate(false)}
+        >
+          Tắt
+        </button>
+        <button type="button" disabled={chosen.length === 0} onClick={() => setDialog("config")}>
+          Cấu hình
+        </button>
         <button type="button" disabled={chosen.length === 0} onClick={() => setAssigning(true)}>
           Đổi session
         </button>
@@ -151,9 +208,6 @@ export function Groups() {
           Xóa nhóm
         </button>
       </div>
-      <Pending feature="group-toggle">
-        <button type="button">Bật</button> <button type="button">Tắt</button>
-      </Pending>
       {queue.data?.halted_reason && (
         <div role="alert" className="notice notice-bad">
           Hàng chờ đã dừng: {queue.data.halted_reason}
@@ -182,6 +236,7 @@ export function Groups() {
             </th>
             <th>Nhóm</th>
             <th>Session</th>
+            <th>Cấu hình</th>
             <th>Bài đã lưu</th>
             <th>Mốc đọc gần nhất</th>
             <th>Trạng thái</th>
@@ -208,8 +263,16 @@ export function Groups() {
               </div>
             </td>
             <td>
-              {group.session_name ?? <Tag tone="bad">Chưa có session</Tag>}
+              {group.session_name ? (
+                <>
+                  {group.session_name}
+                  {pausedIds.has(group.session_id ?? "") && " (tạm dừng)"}
+                </>
+              ) : (
+                <Tag tone="bad">Chưa có session</Tag>
+              )}
             </td>
+            <td>{configOf(group)}</td>
             <td>{group.post_count}</td>
             <td>{group.mark ? formatTime(group.mark) : "Chưa đọc lần nào"}</td>
             <td>{stateOf(group)}</td>
@@ -222,6 +285,7 @@ export function Groups() {
 
       {adding && <AddGroups onClose={() => setAdding(false)} />}
       {dialog === "profiles" && <ProfilesDialog onClose={() => setDialog(null)} />}
+      {dialog === "config" && <GroupConfig groups={chosen} onClose={() => setDialog(null)} />}
       {dialog === "schedule" && <ScheduleDialog onClose={() => setDialog(null)} />}
       {assigning && (
         <AssignSession

@@ -25,10 +25,15 @@ def test_message_names_path_versions_and_possible_cause() -> None:
     assert all(part in text for part in ("/x/chrome", "120.0.1.2", "161.0.8219.4", "có thể"))
 
 
+def test_the_version_is_blamed_only_when_it_differs() -> None:
+    same = str(BrowserLaunchError("/x/chrome", "161.0.1.2", "161.0.8219.4", "Không chạy"))
+    assert "lệch" not in same
+
+
 def test_message_without_path_or_version() -> None:
     error = BrowserLaunchError(None, None, "1.2.3.4", "Chưa chọn trình duyệt")
     assert error.path is None
-    assert "1.2.3.4" in str(error)
+    assert "chưa chọn" in str(error) and "lệch" not in str(error)
 
 
 def test_supported_version_comes_from_the_playwright_driver() -> None:

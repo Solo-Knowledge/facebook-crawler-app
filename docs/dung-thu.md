@@ -1,44 +1,38 @@
-# Hướng dẫn dùng thử bản đầu
+# Hướng dẫn dùng thử bản .exe
 
-Dành cho chủ dự án. Bản này đọc nhóm Facebook thật bằng session của bạn, lưu vào SQLite trên máy và cho xem kết quả trên giao diện web chạy cục bộ. Nhiều phần trên giao diện còn chờ làm; chúng có nhãn "Chưa làm", nút bị khóa và dữ liệu mẫu ghi rõ "Ví dụ".
+Dành cho chủ dự án. Bản này là `FacebookCrawler.exe` chạy trên Windows, không cần cài Python, uv hay Node.js. App đọc nhóm Facebook thật bằng session của bạn, lưu vào SQLite trên máy và cho xem kết quả trong cửa sổ riêng. Một số phần còn chờ làm; chúng có nhãn "Chưa làm", nút bị khóa và dữ liệu mẫu ghi rõ "Ví dụ".
 
 > **Nên dùng tài khoản Facebook phụ.** Facebook có thể yêu cầu xác minh (checkpoint) hoặc khóa tài khoản đọc nhiều. App không tự vượt checkpoint: nó dừng và chờ bạn xử lý. Đừng thử bằng tài khoản chính.
 
-## 1. Cài đặt
+> **Đóng app là dừng crawl.** Hiện chưa có worker chạy ngầm và chưa có gì chạy theo lịch. Lượt crawl chỉ chạy khi app đang mở và bạn bấm chạy. Đóng cửa sổ khi đang crawl thì app hỏi lại; chọn đồng ý sẽ dừng lượt đó (bài đã đọc vẫn được giữ).
 
-Cần [Git](https://git-scm.com/), [uv](https://docs.astral.sh/uv/getting-started/installation/) và [Node.js](https://nodejs.org) 24 (giao diện được dựng lần chạy đầu bằng `npm`). Các lệnh dùng được trên PowerShell (Windows) và bash (WSL).
+## 1. Tải và giải nén
 
-```bash
-git clone https://github.com/Solo-Knowledge/facebook-crawler-app.git
-cd facebook-crawler-app
-uv sync --locked --all-groups
-uv run --locked playwright install --no-shell chromium
-```
+1. Mở trang GitHub của dự án, tab **Actions**, chọn workflow **App**, mở một lần chạy gần nhất có dấu tích xanh. Nếu chưa có lần chạy nào xanh (workflow chưa chạy trên Windows), đừng dùng bản tải về.
+2. Ở cuối trang, mục **Artifacts**, tải `FacebookCrawler-windows`. Tệp chỉ được giữ vài ngày; hết hạn thì nhờ người làm dự án chạy lại workflow (**Run workflow**).
+3. Giải nén **cả thư mục** vào một chỗ cố định trên ổ máy, ví dụ `C:\FacebookCrawler`. Đừng chạy thẳng từ bên trong tệp nén, và đừng đặt trong thư mục tải về hay thư mục đồng bộ (OneDrive). Đừng tách riêng `FacebookCrawler.exe`: nó cần các tệp đi kèm trong cùng thư mục (khoảng vài trăm MB).
+4. Dữ liệu của app không nằm trong thư mục này (xem mục 6).
 
-Trên WSL, nếu Chromium báo thiếu thư viện: `uv run --locked playwright install-deps chromium` (cần `sudo`). Đăng nhập Facebook cần mở cửa sổ trình duyệt nên WSL phải có WSLg.
+Muốn chạy từ mã nguồn thay cho `.exe` (Windows, WSL, Linux) thì xem README.
 
-## 2. Chạy app
+## 2. Mở lần đầu và cảnh báo SmartScreen
 
-```bash
-uv run --locked fbcrawler-app
-```
+App chưa được ký số nên Windows SmartScreen có thể hiện "Windows protected your PC" khi mở `FacebookCrawler.exe` lần đầu. Chỉ khi bạn chắc tệp tải từ trang Actions của dự án này, bấm **More info** (Thông tin thêm) rồi **Run anyway** (Vẫn chạy). Tệp từ nguồn nào khác thì đừng mở.
 
-Lần đầu mất một lúc để dựng giao diện. App in một địa chỉ dạng `http://127.0.0.1:CỔNG/open?token=...` và tự mở trình duyệt. Nếu không tự mở (thường gặp trên WSL), sao chép địa chỉ đó vào trình duyệt. Địa chỉ chứa mã truy cập riêng cho lần chạy này; đừng chia sẻ.
+App mở trong cửa sổ riêng (dùng Microsoft Edge WebView2 Runtime có sẵn trên Windows 10/11 mới). Nếu máy thiếu WebView2, app nói rõ và mở trong trình duyệt mặc định; cài WebView2 Runtime rồi mở lại nếu muốn có cửa sổ riêng. Mở app lần hai thì cửa sổ đang có được đưa lên trước, không có hai app cùng chạy. Lỗi lúc khởi động hiện trong một hộp thoại.
 
-- `--no-browser`: không tự mở trình duyệt.
-- `--data THƯ_MỤC`: chọn thư mục dữ liệu. Mặc định `%LOCALAPPDATA%\FacebookCrawler` (Windows) hoặc `~/.local/share/facebook-crawler` (Linux, WSL). App từ chối thư mục nằm trong thư mục mã nguồn.
-- `--port CỔNG`: chọn cổng.
-- Mỗi thư mục dữ liệu chỉ chạy được một app. Muốn dừng, nhấn Ctrl+C ở cửa sổ lệnh.
+## 3. Thiết lập lần đầu
 
-Windows và WSL là hai máy riêng về dữ liệu: session đăng nhập ở bên này không có ở bên kia.
+App dẫn qua bốn bước; mỗi bước chỉ xong khi kiểm tra thật thành công. Có thể đóng giữa chừng và mở lại từ màn hình **Hệ thống**.
 
-## 3. Chọn trình duyệt
-
-Vào màn hình **Hệ thống**, mục **Trình duyệt**. Chọn một trình duyệt tìm thấy trên máy (Chrome, Edge...) hoặc nhập đường dẫn tới tệp chạy, rồi bấm **Mở thử**. App phải báo mở được ở cả chế độ có cửa sổ và chế độ ẩn (máy Linux không có màn hình chỉ thử chế độ ẩn và nói rõ điều đó) thì mới đăng nhập và đọc nhóm được. Chưa chọn trình duyệt thì các nút đăng nhập và chạy bị khóa.
+1. **Trình duyệt:** chọn Chrome hoặc Edge tìm thấy trên máy (hoặc nhập đường dẫn tới tệp chạy), bấm **Mở thử và lưu**. App mở thử ở cả chế độ có cửa sổ và chế độ ẩn; đạt thì tự lưu và bước này xong. Trình duyệt khác phiên bản với app vẫn dùng được nếu mở thử đạt. Chưa chọn trình duyệt thì các nút đăng nhập và chạy bị khóa.
+2. **Session:** thêm session và tự đăng nhập Facebook trong cửa sổ trình duyệt hiện ra, hoặc nhập cookie từ file Netscape hay một thư mục (chỉ đọc file `.txt`; app kiểm tra từng file và ghi lý do cạnh file không nhập được; file hỏng không ảnh hưởng file khác).
+3. **Nhóm:** thêm ít nhất một nhóm Facebook và gán session. Bước này được tính là xong ngay khi đã có một nhóm.
+4. **Chạy thử** một lượt.
 
 ## 4. Sáu bước đối chiếu với Facebook thật
 
-Làm lần lượt và điền kết quả vào bảng. Ghi rõ chỗ sai (bài nào, thiếu gì), không ghi nội dung bài.
+Làm lần lượt và điền kết quả vào bảng. Ghi rõ chỗ sai (bài nào, thiếu gì), không ghi nội dung bài. Bước 1 đến 5 phải đạt trước khi làm chặng 2 (chạy ngầm).
 
 | # | Việc cần làm | Kết quả mong đợi | Đạt / Không đạt | Ghi chú |
 | --- | --- | --- | --- | --- |
@@ -49,18 +43,40 @@ Làm lần lượt và điền kết quả vào bảng. Ghi rõ chỗ sai (bài 
 | 5 | Bấm **Dừng** giữa chừng | Bài đã đọc vẫn còn; chạy lại được | | |
 | 6 | Xem qua các phần chờ | Ghi lại chỗ muốn đổi trước khi chức năng được làm thật | | |
 
-## 5. Gửi lại lỗi mà không gửi thư mục dữ liệu
+## 5. Đối chiếu Tổng quan và Báo cáo với các lượt chạy
+
+Sau các lượt ở bước 2, 4 và 5:
+
+- Mở **Lượt chạy** và ghi lại, cho từng lượt, số bài mới, bài có thay đổi, bài không đổi và kết quả (đầy đủ, một phần, lỗi, đã dừng).
+- Mở **Tổng quan**: mỗi bài chỉ được tính **một lần** trong ngày (giờ Việt Nam), theo loại tốt nhất của nó trong ngày: mới, rồi có thay đổi, rồi không đổi. Vì vậy số liệu "Hôm nay" có thể **nhỏ hơn** tổng các lượt chạy: bài đọc lại ở lượt sau cùng ngày không được cộng thêm. Phần "Cần xử lý" phải đúng với những gì bạn thấy (ví dụ session cần đăng nhập lại, lượt gần nhất của nhóm bị lỗi).
+- Mở **Báo cáo** với kỳ 7 ngày gần nhất: mỗi bài chỉ được tính một lần trong kỳ (với mỗi nhóm hoặc session khi lọc), theo loại tốt nhất: mới, rồi có thay đổi, rồi không đổi. Số này có thể nhỏ hơn tổng các lượt, không phải bằng tổng. Hãy đối chiếu theo số bài khác nhau bạn thấy ở các lượt; lọc theo nhóm hoặc session thì chỉ còn số của nhóm hoặc session đó. Chạy lại ngay một nhóm (bước 4) trong cùng ngày thì số bài mới, có thay đổi và không đổi **đều không đổi** (bài đã tính rồi), kể cả "không đổi" cũng không tăng; chỉ màn hình **Lượt chạy** ghi thêm lượt mới.
+- Ghi lại mọi chỗ lệch (số nào, kỳ nào), không ghi nội dung bài.
+
+## 6. Nâng cấp lên bản mới
+
+1. Đóng app (nếu đang crawl, app hỏi; lượt đó sẽ dừng).
+2. Tải bản mới như mục 1.
+3. Xóa thư mục chương trình cũ và giải nén bản mới vào cùng chỗ (hoặc đổi tên thư mục cũ để giữ lại).
+4. Mở lại app.
+
+Dữ liệu (session, nhóm, kết quả đã đọc, cài đặt, nhật ký) nằm ở `%LOCALAPPDATA%\FacebookCrawler`, tách khỏi thư mục chương trình nên thay chương trình không mất dữ liệu. Khi bản mới có cấu trúc dữ liệu mới, app tự nâng cấp file SQLite và **sao lưu file cũ trước** (bản sao nằm cạnh file dữ liệu). Nâng cấp lỗi thì file cũ còn nguyên và app báo rõ. Dữ liệu của phiên bản mới hơn thì bản cũ từ chối mở; hãy dùng bản mới. Đừng tự xóa hoặc chép thư mục dữ liệu đi nơi khác.
+
+Muốn để file SQLite (nhóm, bài, bình luận, lượt chạy) ở ổ khác, vào **Hệ thống**, mục **Nơi lưu dữ liệu**, nhập thư mục mới, bấm **Đổi nơi lưu** rồi đóng và mở lại app. App chép dữ liệu sang lúc mở lại và giữ nguyên file cũ; chuyển không được thì app dùng tiếp file cũ và báo lý do. Session, cài đặt và nhật ký vẫn ở `%LOCALAPPDATA%\FacebookCrawler`. Không dùng được ổ mạng.
+
+## 7. Gửi lại lỗi mà không gửi thư mục dữ liệu
 
 **Không gửi thư mục dữ liệu**: nó chứa phiên đăng nhập Facebook và nội dung thật đã thu thập. Chỉ gửi:
 
 1. Chưa có nút xuất báo cáo lỗi. Hãy chụp màn hình thông báo lỗi và kết quả của lượt chạy, che tên người và nội dung bài trước khi gửi.
-2. Các bước bạn đã làm trước khi lỗi, giờ xảy ra lỗi, hệ điều hành (Windows hay WSL) và trình duyệt đã chọn.
-3. Nếu cần xem nhật ký, mở `logs/app.log` trong thư mục dữ liệu và chỉ chép vài dòng quanh thời điểm lỗi. Nhật ký không ghi cookie hay nội dung bài, nhưng hãy đọc lại trước khi gửi.
+2. Các bước bạn đã làm trước khi lỗi, giờ xảy ra lỗi, phiên bản Windows và trình duyệt đã chọn.
+3. Nếu cần xem nhật ký, mở thư mục nhật ký bằng nút ở màn hình **Hệ thống** (`logs\app.log`) và chỉ chép vài dòng quanh thời điểm lỗi. Nhật ký không ghi cookie hay nội dung bài, nhưng hãy đọc lại trước khi gửi.
 
-Không gửi: cookie, các thư mục `profiles` và `staging` (chứa phiên đăng nhập Facebook), tệp cơ sở dữ liệu, tệp cài đặt, mọi tệp ngoài `logs/app.log`, ảnh chụp chưa che nội dung bài hay tên người khác.
+Không gửi: cookie, các thư mục `profiles` và `staging` (chứa phiên đăng nhập Facebook), tệp cơ sở dữ liệu và bản sao lưu của nó, tệp cài đặt, mọi tệp ngoài `logs\app.log`, ảnh chụp chưa che nội dung bài hay tên người khác.
 
-## 6. Hạn chế đã biết
+## 8. Hạn chế đã biết
 
+- **Chưa chạy ngầm, chưa có lịch.** Đóng app thì dừng crawl; không có gì tự chạy khi app đóng hay khi khóa máy. Các phần "Lịch chạy", "Lượt chạy sắp tới", "Tác vụ Windows", "Giới hạn chạy ngầm" chỉ là giao diện chờ.
+- Chưa tải ảnh và video; chưa lấy bài cũ.
 - **Một nhóm có thể bị tính hai lần.** Nhóm thêm bằng tên trong URL (`/groups/yeucaycanh`) và bằng ID số (`/groups/123456789`) được coi là hai nhóm, vì chưa có cách đọc ID số đáng tin. Hãy thêm mỗi nhóm bằng một kiểu duy nhất.
 - Dữ liệu thử nằm trong SQLite cục bộ và không tự chuyển sang database chính.
-- Các phần ghi "Chưa làm" chỉ là giao diện chờ.
+- Workflow `App` build và tự kiểm tra bản `.exe`, nhưng lần chạy đầu tiên trên `windows-latest` ở pull request chưa chạy khi viết tài liệu này; chỉ dựa vào bản tải về khi lần chạy đó xanh. Việc mở cửa sổ thật, SmartScreen và hộp thoại khi đóng chưa được thử bằng tay trên Windows.

@@ -60,3 +60,31 @@ async def test_sync_removes_accounts_nobody_uses(database: SessionFactory) -> No
     with database() as session:
         accounts = session.scalars(select(ProfileAccountModel.facebook_account_id)).all()
     assert list(accounts) == ["2"]
+
+
+async def test_paused_survives_status_changes_reset_sync_and_new_login(
+    database: SessionFactory,
+) -> None:
+    repo = AccountRepository(database, "dev")
+    a = stored("1")
+    await repo.sync([a])
+    assert (await repo.statuses())[a.id].paused is False
+    await repo.set_paused(a.id, True)
+    when = datetime(2026, 1, 2, 3, 4, tzinfo=UTC)
+    await repo.set_status(a.id, "READY", when)
+    assert (await repo.statuses())[a.id] == SessionStatus("READY", when, True)
+    await repo.sync([a])
+    assert (await repo.statuses())[a.id].paused is True
+    await repo.set_status(a.id, "LOGIN_REQUIRED", when)  # a new login or a check
+    assert (await repo.statuses())[a.id].paused is True
+    await repo.reset_all()
+    assert (await repo.statuses())[a.id] == SessionStatus("UNCHECKED", None, True)
+    await repo.set_paused(a.id, False)
+    assert (await repo.statuses())[a.id].paused is False
+
+
+async def test_pausing_an_unknown_session_fails(database: SessionFactory) -> None:
+    import pytest
+
+    with pytest.raises(LookupError):
+        await AccountRepository(database, "dev").set_paused(uuid4(), True)

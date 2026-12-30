@@ -10,7 +10,7 @@ import asyncio
 import contextlib
 import logging
 from collections import deque
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Collection, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -49,6 +49,8 @@ class QueueSnapshot:
     current: CurrentRun | None
     waiting: tuple[UUID, ...]
     halted_reason: str | None
+    halted_by_browser: bool  # whether the browser is what stopped the queue
+    skipped: frozenset[UUID]  # groups whose limits could not be read, until asked for again
 
 
 class CrawlQueue:
@@ -57,23 +59,33 @@ class CrawlQueue:
         crawler: Crawler,
         settings: SettingsStore,
         profile_dir: Callable[[UUID], Awaitable[Path | None]],
+        limits_of: Callable[[UUID], Awaitable[CrawlLimits]],
         stop_seconds: float = 15,
     ) -> None:
         self._crawler = crawler
         self._settings = settings
         self._profile_dir = profile_dir
+        self._limits_of = limits_of
         self._stop_seconds = stop_seconds
         self._waiting: deque[UUID] = deque()
         self._current: CurrentRun | None = None
         self._crawl: asyncio.Task[UUID] | None = None
         self._worker: asyncio.Task[None] | None = None
         self._halted: str | None = None
+        self._halted_by_browser = False
+        self._skipped: set[UUID] = set()
         self._closed = False
 
     # -- reading ----------------------------------------------------------------
 
     def snapshot(self) -> QueueSnapshot:
-        return QueueSnapshot(self._current, tuple(self._waiting), self._halted)
+        return QueueSnapshot(
+            self._current,
+            tuple(self._waiting),
+            self._halted,
+            self._halted is not None and self._halted_by_browser,
+            frozenset(self._skipped),
+        )
 
     # -- changing ---------------------------------------------------------------
 
@@ -81,6 +93,7 @@ class CrawlQueue:
         """Queue the groups that are not already waiting or running; return how many."""
         if self._closed:
             return 0
+        self._skipped.difference_update(target_ids)
         added = 0
         for target_id in target_ids:
             busy = self._current is not None and self._current.target_id == target_id
@@ -94,6 +107,14 @@ class CrawlQueue:
         if self._waiting and (self._worker is None or self._worker.done()):
             self._worker = asyncio.get_running_loop().create_task(self._work())
         return added
+
+    def discard(self, target_ids: Collection[UUID]) -> int:
+        """Take groups out of the waiting list; the group that runs is never touched."""
+        wanted = set(target_ids)
+        kept = [t for t in self._waiting if t not in wanted]
+        removed = len(self._waiting) - len(kept)
+        self._waiting = deque(kept)
+        return removed
 
     async def stop_current(self) -> None:
         """Stop the group that runs; the queue then moves on to the next one."""
@@ -146,15 +167,26 @@ class CrawlQueue:
                 self._current = None
                 self._crawl = None
 
+    def _halt(self, reason: str, *, by_browser: bool = False) -> None:
+        self._halted = reason
+        self._halted_by_browser = by_browser
+
     async def _run_one(self, target_id: UUID) -> None:
         try:
             settings = self._settings.load()  # fresh for every group
         except SettingsError as error:
-            self._halted = str(error)  # a Vietnamese message without the file content
+            self._halt(str(error))  # a Vietnamese message without the file content
             return
         except Exception as error:  # noqa: BLE001 - the queue must not die with its task
             log.error("Settings failed: %s", type(error).__name__)
-            self._halted = f"Không đọc được cấu hình ({type(error).__name__})"
+            self._halt(f"Không đọc được cấu hình ({type(error).__name__})")
+            return
+        try:
+            limits = await self._limits_of(target_id)  # fresh as well
+        except Exception as error:  # noqa: BLE001 - only this group is affected
+            # Never crawl with other limits than the chosen ones: skip the group and say so.
+            log.error("Limits failed: %s", type(error).__name__)
+            self._skipped.add(target_id)
             return
 
         def on_progress(run_id: UUID, progress: CrawlProgress) -> None:
@@ -163,7 +195,7 @@ class CrawlQueue:
                 self._current = replace(current, run_id=run_id, progress=progress)
 
         crawl = asyncio.ensure_future(
-            self._crawler.crawl(target_id, settings.limits, settings.headed_crawl, on_progress)
+            self._crawler.crawl(target_id, limits, settings.headed_crawl, on_progress)
         )
         self._crawl = crawl
         try:
@@ -177,6 +209,6 @@ class CrawlQueue:
             return
         failure = crawl.exception()
         if isinstance(failure, BrowserLaunchError):
-            self._halted = str(failure)
+            self._halt(str(failure), by_browser=True)
         elif failure is not None:
             log.error("Crawl failed: %s", type(failure).__name__)

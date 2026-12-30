@@ -68,3 +68,15 @@ def test_saving_invalid_file_content_keeps_no_temp_files(tmp_path: Path) -> None
     store = SettingsStore(Paths.create(tmp_path))
     store.save(AppSettings(database_url="sqlite:///x.db"))
     assert [p.suffix for p in tmp_path.iterdir()] == [".json"]
+
+
+def test_tested_browser_is_saved_and_older_files_load_as_none(tmp_path: Path) -> None:
+    store = SettingsStore(Paths.create(tmp_path))
+    store.save(AppSettings(database_url="sqlite:///x.db", tested_browser="/opt/browser"))
+    assert store.load().tested_browser == "/opt/browser"
+    file = next(tmp_path.glob("*.json"))
+    file.write_text('{"database_url": "sqlite:///x.db"}', encoding="utf-8")
+    assert store.load().tested_browser is None
+    file.write_text('{"database_url": "sqlite:///x.db", "tested_browser": 3}', encoding="utf-8")
+    with pytest.raises(SettingsError):
+        store.load()
