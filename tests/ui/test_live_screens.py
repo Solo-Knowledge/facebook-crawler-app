@@ -133,7 +133,7 @@ async def test_stop_current_and_stop_all(app_page: LiveApp) -> None:
     waiting = page.get_by_role("region", name="Đang chờ")
     await expect(running).to_contain_text("32/50", timeout=3000)
     first = (await running.get_by_role("heading").inner_text()).strip()
-    await page.get_by_role("button", name="Dừng nhóm đang chạy").click()
+    await page.get_by_role("button", name=f"Dừng {first}").click()
     await expect(running.get_by_role("heading")).not_to_have_text(first, timeout=5000)
     assert live.crawler.cancels == 1
     await expect(waiting.get_by_role("listitem")).to_have_count(1)
@@ -299,7 +299,7 @@ async def test_stop_failure_shows_the_api_message(
         raise ApiError(409, "QUEUE_BUSY", "Không dừng được lúc này")
 
     monkeypatch.setattr(live.services.work, "stop", refuse)
-    await page.get_by_role("button", name="Dừng nhóm đang chạy").click()
+    await page.get_by_role("button", name="Dừng Việc làm IT Hà Nội").click()
     await expect(page.get_by_role("alert")).to_contain_text("Không dừng được lúc này")
 
 

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ApiError, api } from "../api/client";
 import { useAction, useQueue, useRuns, type Run } from "../api/queries";
+import { RunningList } from "../components/RunningList";
 import { Table } from "../components/Table";
 import { Tag } from "../components/Tag";
 import { RESULT_TONE, formatDuration, formatTime } from "../format";
@@ -40,9 +41,8 @@ export function Runs() {
     },
     ["queue", "groups", "runs"],
   );
-  const current = queue.data?.current;
+  const running = queue.data?.running ?? [];
   const waiting = queue.data?.waiting ?? [];
-  const progress = current?.progress;
 
   return (
     <section>
@@ -55,7 +55,7 @@ export function Runs() {
           <button
             type="button"
             className="danger"
-            disabled={!current && waiting.length === 0}
+            disabled={running.length === 0 && waiting.length === 0}
             onClick={() => stop.mutate(true)}
           >
             Dừng tất cả
@@ -67,38 +67,15 @@ export function Runs() {
           {problem}
         </div>
       )}
-      {queue.data?.halted_reason && (
+      {queue.data?.problem && (
         <div role="alert" className="notice notice-bad">
-          Hàng chờ đã dừng: {queue.data.halted_reason}
+          Chạy ngầm đang vướng lỗi: {queue.data.problem.message}
         </div>
       )}
 
       <div className="two">
         <section className="panel" aria-label="Đang chạy">
-          {current ? (
-            <>
-              <h3>{current.group_name}</h3>
-              <p>
-                {current.stopping
-                  ? "Đang dừng, chờ trình duyệt đóng"
-                  : progress
-                    ? progress.step === "COMMENTS"
-                      ? `Đang đọc bình luận: ${progress.comment_posts_done}/${progress.comment_posts_total} bài, ${progress.comments} bình luận`
-                      : `Đang đọc bài: ${progress.posts_seen}/${progress.posts_limit} bài (${progress.new} mới, ${progress.changed} có thay đổi, ${progress.unchanged} không đổi)`
-                    : "Đang chuẩn bị"}
-              </p>
-              <p className="muted">Bắt đầu {formatTime(current.started_at)}</p>
-              <button
-                type="button"
-                disabled={current.stopping}
-                onClick={() => stop.mutate(false)}
-              >
-                Dừng nhóm đang chạy
-              </button>
-            </>
-          ) : (
-            <p className="muted">Không có lượt nào đang chạy</p>
-          )}
+          <RunningList />
         </section>
         <section className="panel" aria-label="Đang chờ">
           {waiting.length === 0 ? (

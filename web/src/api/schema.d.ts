@@ -945,31 +945,8 @@ export interface components {
             /** Unchanged */
             unchanged: number;
         };
-        /** QueueCurrentOut */
-        QueueCurrentOut: {
-            /** Group Name */
-            group_name: string;
-            progress: components["schemas"]["ProgressOut"] | null;
-            /** Run Id */
-            run_id: string | null;
-            /**
-             * Started At
-             * Format: date-time
-             */
-            started_at: string;
-            /** Stopping */
-            stopping: boolean;
-            /**
-             * Target Id
-             * Format: uuid
-             */
-            target_id: string;
-        };
         /** QueueOut */
         QueueOut: {
-            current: components["schemas"]["QueueCurrentOut"] | null;
-            /** Halted Reason */
-            halted_reason: string | null;
             /** Paused */
             paused: boolean;
             problem: components["schemas"]["ProblemOut"] | null;

@@ -7,6 +7,7 @@ import { BrowserPicker } from "../components/BrowserPicker";
 import { DataFolder } from "./DataFolder";
 import { WindowsTask } from "./pending/WindowsTask";
 import { WorkerLimits } from "./pending/WorkerLimits";
+import { Worker } from "./system/Worker";
 
 export function System() {
   const system = useSystem();
@@ -162,6 +163,7 @@ export function System() {
           </button>
         </div>
       </div>
+      <Worker />
       <WorkerLimits />
 
       {data && (

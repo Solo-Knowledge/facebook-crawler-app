@@ -211,7 +211,6 @@ async def test_fixing_the_browser_lets_waiting_groups_run(env: Env) -> None:
     await until(halted)
     queue = await env.queue()
     assert queue["problem"]["code"] == "BROWSER_FAILED"
-    assert queue["halted_reason"] == queue["problem"]["message"]
     assert [w["target_id"] for w in queue["waiting"]] == [str(group)]
     saved = await env.client.put(
         "/api/system", json={"browser_path": "/other/chrome", "headed_crawl": False}

@@ -18,7 +18,6 @@ from fbcrawler.api.schemas import (
     PostOut,
     ProblemOut,
     ProgressOut,
-    QueueCurrentOut,
     QueueOut,
     QueueWaitingOut,
     RunBody,
@@ -218,8 +217,6 @@ async def queue_out(services: Services) -> QueueOut:
         paused=snapshot.paused,
         problem=ProblemOut(code=problem.code, message=problem.text) if problem else None,
         worker_seen=seen is not None and now - timedelta(seconds=SEEN_SECONDS) <= seen,
-        current=QueueCurrentOut.model_validate(running[0].model_dump()) if running else None,
-        halted_reason=problem.text if problem else None,
     )
 
 

@@ -141,7 +141,7 @@ function TrialStep() {
   const active =
     trial !== null &&
     snapshot !== undefined &&
-    (snapshot.current?.target_id === trial.target ||
+    (snapshot.running.some((r) => r.target_id === trial.target) ||
       snapshot.waiting.some((w) => w.target_id === trial.target));
   const ended = trial !== null && snapshot !== undefined && !active;
   // The newest run of that group that began after the click.

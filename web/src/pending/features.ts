@@ -6,8 +6,7 @@ export type PendingKey =
   | "failed-files"
   | "backfill"
   | "windows-task"
-  | "worker-limits"
-  | "worker";
+  | "worker-limits";
 
 /** The one place that says what is not built yet, and on which screen it shows. */
 export const PENDING: Record<PendingKey, { title: string; where: Route }> = {
@@ -17,7 +16,6 @@ export const PENDING: Record<PendingKey, { title: string; where: Route }> = {
   backfill: { title: "Lấy bài cũ", where: "luot-chay" },
   "windows-task": { title: "Tác vụ Windows", where: "he-thong" },
   "worker-limits": { title: "Giới hạn chạy ngầm", where: "he-thong" },
-  worker: { title: "Trạng thái chạy ngầm", where: "nhom" },
 };
 
 declare global {

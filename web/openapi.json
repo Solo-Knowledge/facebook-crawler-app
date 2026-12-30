@@ -1082,83 +1082,8 @@
         "title": "ProgressOut",
         "type": "object"
       },
-      "QueueCurrentOut": {
-        "properties": {
-          "group_name": {
-            "title": "Group Name",
-            "type": "string"
-          },
-          "progress": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ProgressOut"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "run_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Run Id"
-          },
-          "started_at": {
-            "format": "date-time",
-            "title": "Started At",
-            "type": "string"
-          },
-          "stopping": {
-            "title": "Stopping",
-            "type": "boolean"
-          },
-          "target_id": {
-            "format": "uuid",
-            "title": "Target Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "target_id",
-          "group_name",
-          "run_id",
-          "started_at",
-          "progress",
-          "stopping"
-        ],
-        "title": "QueueCurrentOut",
-        "type": "object"
-      },
       "QueueOut": {
         "properties": {
-          "current": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/QueueCurrentOut"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "halted_reason": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Halted Reason"
-          },
           "paused": {
             "title": "Paused",
             "type": "boolean"
@@ -1197,9 +1122,7 @@
           "waiting",
           "paused",
           "problem",
-          "worker_seen",
-          "current",
-          "halted_reason"
+          "worker_seen"
         ],
         "title": "QueueOut",
         "type": "object"

@@ -141,8 +141,10 @@ async def test_running_group_has_a_stop_button(app_page: LiveApp) -> None:
     page = await open_overview(live)
     await expect(page.get_by_text("Không có nhóm nào đang chạy")).to_be_visible()
     await live.request([target])
-    await expect(page.get_by_text("Nhóm một · Đang đọc bài: 32/50 bài")).to_be_visible()
-    await page.get_by_role("button", name="Dừng nhóm đang chạy").click()
+    await expect(page.locator("li").filter(has_text="Nhóm một")).to_contain_text(
+        "Đang đọc bài: 32/50 bài"
+    )
+    await page.get_by_role("button", name="Dừng Nhóm một").click()
     await expect(page.get_by_text("Không có nhóm nào đang chạy")).to_be_visible()
     assert live.crawler.cancels == 1
 

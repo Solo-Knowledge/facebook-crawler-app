@@ -241,7 +241,7 @@ class ProgressOut(BaseModel):
     comments: int
 
 
-class QueueCurrentOut(BaseModel):
+class RunningBaseOut(BaseModel):
     target_id: UUID
     group_name: str
     run_id: UUID | None
@@ -250,7 +250,7 @@ class QueueCurrentOut(BaseModel):
     stopping: bool
 
 
-class RunningOut(QueueCurrentOut):
+class RunningOut(RunningBaseOut):
     session_name: str
 
 
@@ -270,8 +270,6 @@ class QueueOut(BaseModel):
     paused: bool
     problem: ProblemOut | None
     worker_seen: bool  # the worker was seen in the last 30 seconds
-    current: QueueCurrentOut | None  # the first of `running`; kept for the old screens
-    halted_reason: str | None  # the message of `problem`; kept for the old screens
 
 
 class StopBody(BaseModel):
