@@ -29,7 +29,14 @@ Nhóm được crawl đều đặn mà không cần ai mở app hay bấm nút. 
 
 Bước 1 đến 5 của [hướng dẫn dùng thử](../../dung-thu.md) phải đạt trên bản `.exe` có phần sửa đọc Facebook (PR #5), nên thử với một nhóm sôi động. Đến lúc viết tài liệu này, dữ liệu trên máy chủ dự án chưa có lượt chạy nào bằng bản đó.
 
-Quy mô dùng để thiết kế: tối đa khoảng 20 nhóm cho mỗi tài khoản. Chủ dự án chưa nói số nhóm cụ thể. [Đề xuất]
+### Quy mô
+
+Khoảng 20 tài khoản Facebook trên một máy. [Chốt] Chủ dự án chưa nói số nhóm. Với nhịp 2 giờ, khung giờ 16 tiếng và ước tính 6 phút mỗi lượt (chưa đo):
+
+- Mỗi tài khoản nên theo dõi khoảng 10 nhóm; 20 nhóm là kín thời gian và chạm trần 10 lượt/giờ.
+- Cả máy bị giới hạn bởi số trình duyệt chạy cùng lúc: mỗi trình duyệt kham tối đa khoảng 20 nhóm, nên tính khoảng 10 đến 15 để còn chỗ cho chạy bù. Mặc định 2 trình duyệt hợp với khoảng 20 đến 30 nhóm.
+- Nhiều nhóm hơn thì tăng số trình duyệt (cho đặt từ 1 đến 10) hoặc giãn nhịp. Cuối phần A phải đo bộ nhớ và CPU của mỗi trình duyệt cùng thời gian thật của một lượt trên máy chủ dự án, rồi ghi mức nên dùng vào hướng dẫn. [Đề xuất]
+- Các danh sách và màn hình phải dùng tốt với 20 tài khoản và 200 nhóm.
 
 ## 3. Phương án đã cân nhắc
 
@@ -92,7 +99,7 @@ App và tiến trình ngầm chỉ trao đổi qua database, không gọi nhau t
 
 ### Trình duyệt
 
-- Mặc định 2 trình duyệt cùng lúc, chỉnh được ở Hệ thống. Mỗi session chỉ mở được một trình duyệt, nên các nhóm chung một session chạy lần lượt.
+- Mặc định 2 trình duyệt cùng lúc, chỉnh được từ 1 đến 10 ở Hệ thống. Mỗi session chỉ mở được một trình duyệt, nên các nhóm chung một session chạy lần lượt.
 - Trình duyệt treo ở một nhóm không được chặn việc mở và đóng trình duyệt của nhóm khác.
 - Lượt theo lịch luôn chạy ẩn. Tùy chọn hiện cửa sổ trình duyệt khi crawl chỉ áp dụng cho "Chạy ngay". [Đề xuất]
 - Không mở được trình duyệt là lỗi hệ thống: không tính cho nhóm, tiến trình ngầm thoát và thử lại ở lần gọi sau.
@@ -169,13 +176,33 @@ Phần B phải bắt đầu bằng việc thử cách này trên Facebook thậ
 
 ## 8. Chọn session
 
-- Dùng session người dùng đã chọn cho nhóm. Session đó cần đăng nhập, cần xác minh, đang tạm dừng, đã xóa hoặc mất quyền vào nhóm thì dùng session khác **đã xác nhận có quyền**; nhiều session thì chọn cái ít lượt nhất trong giờ qua. Lựa chọn của người dùng không bị đổi, và lượt chạy ghi session thật đã dùng.
+- Dùng session người dùng đã chọn cho nhóm, kể cả khi chưa có xác nhận quyền (lượt đầu chính là lần xác nhận).
+- Session đó **đang tạm dừng**, cần đăng nhập, cần xác minh, đã xóa hoặc mất quyền vào nhóm thì dùng session khác **đã xác nhận có quyền** và đang dùng được; nhiều session thì chọn cái ít lượt nhất trong giờ qua. [Chốt cho trường hợp tạm dừng]
+- Lựa chọn của người dùng không bị đổi: session gốc dùng lại được thì nhóm quay về session đó. Lượt chạy ghi session thật đã dùng.
 - Session được chọn chỉ đang bận hoặc chạm trần thì nhóm chờ, không đổi session. [Đề xuất]
-- "Đã xác nhận có quyền" nghĩa là session từng mở được nhóm, hoặc nhóm có trong danh sách đã tham gia mà app quét bằng session đó. Mở không được thì xác nhận bị hủy. App phải lưu các xác nhận này; hiện chưa lưu.
+- "Đã xác nhận có quyền" nghĩa là session từng mở được nhóm, hoặc nhóm có trong danh sách đã tham gia mà app quét bằng session đó. Nhóm không cho vào thì xác nhận bị hủy. App phải lưu các xác nhận này; hiện chưa lưu.
+- App tự quét danh sách nhóm đã tham gia sau khi thêm hoặc đăng nhập lại một session, để biết session nào thay được cho nhau. Session có từ trước thì có nút quét tất cả, chạy lần lượt. App không tự mở nhóm bằng mọi tài khoản để dò quyền. [Đề xuất]
 - Trần mặc định 10 lượt mỗi giờ mỗi session, tính cả "Chạy ngay" và lượt lỗi, chỉnh được ở Hệ thống. Chạm trần thì "Chạy ngay" cũng chờ và hiện lý do.
-- Session hỏng giữa lượt: nhóm được chạy lại bằng session khác, không tính lỗi cho nhóm. Không có session nào thì nhóm chờ kèm lý do, và tự chạy tiếp khi session dùng được lại.
+- Session hỏng giữa lượt: nhóm được chạy lại bằng session khác, không tính lỗi cho nhóm. Không còn session nào thì nhóm thành "Không khả dụng".
 - Người dùng đang đăng nhập hoặc kiểm tra một session thì nhóm dùng session đó chờ. Ngược lại, session đang crawl thì app cho chọn chờ lượt đó xong hoặc dừng lượt; trong lúc chờ, tiến trình ngầm không nhận lượt mới cho session này, để session bận liên tục vẫn đăng nhập lại được. [Đề xuất]
 - App không bao giờ tự vượt checkpoint.
+
+### Nhóm không khả dụng
+
+- Nhóm không còn session nào có quyền và dùng được thì **ngừng chạy và mang nhãn "Không khả dụng"** kèm lý do, ví dụ "session-01 đang tạm dừng, không có session khác có quyền". [Chốt] Áp dụng giống nhau cho tạm dừng, cần đăng nhập, cần xác minh, đã xóa và mất quyền. [Đề xuất]
+- Trạng thái này **tách khỏi công tắc bật/tắt** của người dùng, nên app tự gỡ nhãn và đưa nhóm chạy lại khi có session dùng được: session được bật lại, đăng nhập lại, được gán, hoặc lần quét nhóm mới xác nhận quyền. Nhóm người dùng tự tắt vẫn tắt. [Đề xuất]
+- "Chạy ngay" bị khóa ở nhóm không khả dụng. Nhóm mất quyền ở mọi session được app thử lại bằng session đã chọn mỗi ngày một lần, và có nút "Kiểm tra lại".
+- Bấm tạm dừng một session thì app kiểm tra ngay và cho biết hậu quả trước khi xác nhận:
+
+```
+Tạm dừng session-01?
+  3 nhóm chuyển sang session khác
+  2 nhóm sẽ không khả dụng: Chợ đồ cũ, Việc làm IT
+  4 session chưa quét nhóm nên chưa biết có thay được không   [Quét]
+                                          [Hủy]  [Tạm dừng]
+```
+
+- Lượt đang chạy bằng session vừa tạm dừng được làm nốt.
 
 ## 9. Lỗi và cảnh báo
 
@@ -187,9 +214,9 @@ Xử lý theo từng loại: [Đề xuất]
 | Chuyện xảy ra | Xử lý | Tính lỗi nhóm | Tính vào trần |
 |---|---|---|---|
 | Không đọc được bài nào, không mở được trang nhóm, quá thời gian mà chưa đọc được bài nào, lỗi không mong đợi | Hẹn lại 10 phút, tăng dần | Có | Có |
-| Nhóm không cho session này vào | Hủy xác nhận, thử session khác. Hết session thì hẹn lại như lỗi nhóm | Chỉ khi hết session | Có |
-| Session cần đăng nhập hoặc xác minh | Thử session khác, hoặc chờ | Không | Có |
-| Session thiếu, đang bận hoặc chạm trần | Chờ, không tạo lượt chạy | Không | Không |
+| Nhóm không cho session này vào | Hủy xác nhận, thử session khác. Hết session thì nhóm "Không khả dụng" | Không | Có |
+| Session cần đăng nhập hoặc xác minh | Thử session khác. Hết session thì nhóm "Không khả dụng" | Không | Có |
+| Session đang bận hoặc chạm trần | Chờ, không tạo lượt chạy | Không | Không |
 | Không mở được trình duyệt, không mở được Facebook | Lỗi hệ thống, xem dưới | Không | Không |
 | Bị ngắt | Chạy lại ngay. Từ lần thứ 3 liên tiếp của cùng nhóm thì hẹn lại như lỗi nhóm | Từ lần thứ 3 | Có |
 
@@ -203,7 +230,7 @@ Mục mới trong "Cần xử lý", tự biến mất khi hết nguyên nhân:
 | Chạy ngầm không hoạt động | Có nhóm chạy được đã đến hạn mà tiến trình ngầm không có dấu hiệu gì quá 15 phút máy thức | B |
 | Không mở được trình duyệt | Ngay lần đầu | A |
 | Không mở được Facebook | 3 lần gọi liên tiếp | B |
-| Nhóm không có session dùng được | Đang chờ session | B |
+| Nhóm không khả dụng | Gộp thành một mục cho mỗi nguyên nhân, kèm số nhóm. Session do người dùng tự tạm dừng thì chỉ hiện nhãn, không cảnh báo | B |
 | Nhóm lỗi liên tiếp | 3 lần | C |
 | "Một phần" liên tiếp | 3 lần đọc bài mới; gợi ý tăng giới hạn hoặc rút ngắn nhịp | C |
 | Facebook có thể đã đổi giao diện | Từ 3 nhóm không đọc được bài nào trong một giờ dù session sẵn sàng | C |
@@ -234,7 +261,7 @@ Hệ thống > Chạy ngầm
 ```
 
 - **Đang chạy:** hiện nhiều lượt cùng lúc, mỗi lượt có session thật, bước, tiến độ và nút Dừng.
-- **Nhóm:** thêm cột nhịp, hạn kế tiếp, ưu tiên, số bài chờ đọc bình luận.
+- **Nhóm:** nhãn "Không khả dụng" kèm lý do, lọc được theo nhãn này; thêm cột nhịp, hạn kế tiếp, ưu tiên, số bài chờ đọc bình luận.
 - **Chi tiết lượt chạy:** thêm bước "Quét hoạt động" và ghi là theo lịch hay chạy ngay.
 
 ## 11. Bảo mật và nhật ký
@@ -251,6 +278,7 @@ Tự động, trên Linux và Windows, dùng Facebook giả và đồng hồ gi�
 - App mở và đóng khi đang crawl không làm hỏng lượt. "Chạy ngay" đúng lúc tiến trình ngầm đang thoát vẫn được chạy.
 - Một trình duyệt treo, trình duyệt khác vẫn mở và đóng được. Dừng xong trong 30 giây.
 - Khung giờ qua nửa đêm, chạy bù một lần, giãn đều, hẹn lại khi lỗi, trần mỗi giờ, đổi session.
+- Tạm dừng một session: nhóm có session thay thế vẫn chạy, nhóm không có thì mang nhãn và không chạy; bật lại thì nhóm tự chạy tiếp, nhóm người dùng đã tắt vẫn tắt.
 - Bảng hạn bình luận ở mục 6, gồm bài luôn "chưa xác minh" và nhóm có nhiều hơn 20 bài đến hạn.
 - Nâng cấp database từ bản hiện tại giữ đủ dữ liệu. App không nâng cấp khi tiến trình ngầm đang chạy.
 - CI trên Windows cài, gọi, đọc tình trạng và gỡ tác vụ thật bằng bản `.exe`, trong thư mục có dấu cách và tiếng Việt.
@@ -260,7 +288,7 @@ Chủ dự án thử trên máy Windows:
 | Phần | Việc thử |
 |---|---|
 | A | Bấm "Chạy ngay", đóng app, mở lại: lượt đã xong. Tắt tiến trình ngầm bằng Task Manager giữa lượt: nhóm tự chạy lại trong khoảng 10 phút. Cài tác vụ không bị hỏi mật khẩu hay quyền quản trị |
-| B | Bật lịch, đóng app một ngày, có lúc khóa màn hình: lượt chạy đúng nhịp. Cho máy ngủ rồi mở: chỉ chạy bù một lần. Khởi động lại rồi đăng nhập: lịch tự chạy tiếp. Bình luận mới ở một bài cũ xuất hiện trong app sau tối đa khoảng 8 giờ trong khung giờ |
+| B | Bật lịch, đóng app một ngày, có lúc khóa màn hình: lượt chạy đúng nhịp. Cho máy ngủ rồi mở: chỉ chạy bù một lần. Khởi động lại rồi đăng nhập: lịch tự chạy tiếp. Tạm dừng một tài khoản: nhóm được chuyển hoặc mang nhãn đúng như app báo trước. Bình luận mới ở một bài cũ xuất hiện trong app sau tối đa khoảng 8 giờ trong khung giờ |
 | C | Đặt lịch dày hơn mức chạy nổi: có cảnh báo. Số lượt trễ khớp với danh sách lượt chạy |
 
 ## 13. Khác với các tài liệu trước
@@ -271,6 +299,7 @@ Chủ dự án thử trên máy Windows:
 | Bốn loại việc riêng trong hàng đợi | Một lượt ghé gộp, lịch ghi trên từng nhóm; lấy bài cũ sẽ thêm ở chặng 3 |
 | "Quét bài mới mỗi 2 giờ" | "Nhịp ghé" 2 giờ, gồm cả bình luận |
 | Bình luận có đổi thì 30 phút, một phần thì 10 phút | Lượt ghé kế tiếp; một phần có giới hạn 3 lần |
+| Nhóm dùng session tạm dừng thì không chạy | Chuyển sang session khác có quyền; không có thì "Không khả dụng" |
 | Chọn session ít việc nhất | Ưu tiên session người dùng chọn (đã duyệt ở bản trên máy); bận hoặc chạm trần thì chờ |
 
 Chặng 3 sẽ dùng cùng cách giữ chỗ theo nhóm: lấy bài cũ chạy khi nhóm không có lượt ghé nào đến hạn.
