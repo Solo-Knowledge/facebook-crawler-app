@@ -1593,13 +1593,25 @@
           "session": {
             "title": "Session",
             "type": "boolean"
+          },
+          "task": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task"
           }
         },
         "required": [
           "browser",
           "session",
           "group",
-          "run"
+          "run",
+          "task"
         ],
         "title": "SetupOut",
         "type": "object"
@@ -1805,6 +1817,32 @@
           "headed_crawl"
         ],
         "title": "SystemUpdate",
+        "type": "object"
+      },
+      "TaskOut": {
+        "properties": {
+          "last_wake_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Wake At"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "last_wake_at"
+        ],
+        "title": "TaskOut",
         "type": "object"
       },
       "ValidationError": {
@@ -3160,6 +3198,56 @@
           }
         },
         "summary": "Open Logs"
+      }
+    },
+    "/api/system/task": {
+      "delete": {
+        "operationId": "remove_task_api_system_task_delete",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Remove Task"
+      },
+      "get": {
+        "operationId": "get_task_api_system_task_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Task"
+      },
+      "post": {
+        "operationId": "install_task_api_system_task_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Install Task"
       }
     }
   }

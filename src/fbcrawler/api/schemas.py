@@ -66,6 +66,7 @@ class SetupOut(BaseModel):
     session: bool
     group: bool
     run: bool
+    task: bool | None  # the Windows task is installed; None where there is no such task
 
 
 class SessionOut(BaseModel):
@@ -279,6 +280,11 @@ class StopBody(BaseModel):
 
 class PauseBody(BaseModel):
     paused: bool
+
+
+class TaskOut(BaseModel):
+    state: str  # a TaskState
+    last_wake_at: datetime | None  # when Windows last woke the worker
 
 
 # -- system -------------------------------------------------------------------------------

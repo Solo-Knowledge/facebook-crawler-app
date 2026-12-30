@@ -583,6 +583,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/system/task": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Task */
+        get: operations["get_task_api_system_task_get"];
+        put?: never;
+        /** Install Task */
+        post: operations["install_task_api_system_task_post"];
+        /** Remove Task */
+        delete: operations["remove_task_api_system_task_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1133,6 +1152,8 @@ export interface components {
             run: boolean;
             /** Session */
             session: boolean;
+            /** Task */
+            task: boolean | null;
         };
         /** StepOut */
         StepOut: {
@@ -1192,6 +1213,13 @@ export interface components {
             log_days?: number | null;
             /** Max Browsers */
             max_browsers?: number | null;
+        };
+        /** TaskOut */
+        TaskOut: {
+            /** Last Wake At */
+            last_wake_at: string | null;
+            /** State */
+            state: string;
         };
         /** ValidationError */
         ValidationError: {
@@ -2314,6 +2342,66 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    get_task_api_system_task_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskOut"];
+                };
+            };
+        };
+    };
+    install_task_api_system_task_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskOut"];
+                };
+            };
+        };
+    };
+    remove_task_api_system_task_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskOut"];
+                };
             };
         };
     };

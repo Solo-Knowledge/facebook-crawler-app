@@ -9,7 +9,7 @@ from tests.ui.conftest import LiveApp
 OPENERS = {"schedule", "backfill"}
 SAMPLES = ("upcoming", "failed-files")
 EXPECTED = {
-    "schedule", "upcoming", "failed-files", "backfill", "windows-task",
+    "schedule", "upcoming", "failed-files", "backfill",
     "worker-limits",
 }  # fmt: skip
 SAMPLE_TEXT = "Dữ liệu mẫu, không phải kết quả thật"

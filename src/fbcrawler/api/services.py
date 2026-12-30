@@ -26,6 +26,7 @@ from fbcrawler.core.adapters.database.runs import RunRepository
 from fbcrawler.core.adapters.database.targets import TargetRepository
 from fbcrawler.core.adapters.database.work import WorkRepository
 from fbcrawler.core.adapters.session_store import SessionStore
+from fbcrawler.core.adapters.windows_task import Task, WindowsTask
 from fbcrawler.core.adapters.worker_process import ProcessStarter, WorkerStarter
 from fbcrawler.core.application.sessions import SessionService
 from fbcrawler.core.config.paths import Paths
@@ -54,6 +55,7 @@ class Services:
     work: WorkRepository
     starter: WorkerStarter
     operations: OperationManager
+    task: Task
     database_problem: str | None = None  # why a planned move of the data did not happen
     watch_seconds: float = WATCH_SECONDS
     restart_seconds: float = RESTART_SECONDS
@@ -125,5 +127,5 @@ def build_services(paths: Paths, starter: WorkerStarter | None = None) -> Servic
     return Services(
         paths, settings, database, store, accounts, targets, profiles, runs, content, reports,
         runtime, sessions, WorkRepository(database), starter or ProcessStarter(paths),
-        OperationManager(), database_problem,
+        OperationManager(), WindowsTask(paths), database_problem,
     )  # fmt: skip

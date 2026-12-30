@@ -19,6 +19,7 @@ from fbcrawler.api.services import Services, build_services
 from fbcrawler.core.application.crawl import CrawlProgress
 from fbcrawler.core.config.paths import Paths
 from fbcrawler.core.config.settings import AppSettings, CrawlLimits, SettingsStore
+from tests.support.task import FakeTask
 from tests.support.worker import InProcessStarter
 
 PORT = 8123
@@ -128,6 +129,7 @@ async def env(tmp_path: Path, web_dir: Path | None) -> AsyncIterator[Env]:
     starter = InProcessStarter(crawler)
     services = build_services(Paths.create(tmp_path / "data"), starter)
     starter.attach(services)
+    services.task = FakeTask()
     services.watch_seconds = 0.05  # a test that needs the watch sets `restart_seconds`
     SettingsStore(services.paths).save(
         AppSettings(services.settings.load().database_url, browser_path="/opt/browser/chrome")

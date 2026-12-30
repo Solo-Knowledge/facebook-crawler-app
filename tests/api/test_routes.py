@@ -237,6 +237,7 @@ async def test_setup_says_what_exists(env: Env) -> None:
         "session": False,
         "group": False,
         "run": False,
+        "task": False,
     }
     env.set_tested("/opt/browser/chrome")
     session = env.make_session()
@@ -249,6 +250,7 @@ async def test_setup_says_what_exists(env: Env) -> None:
         "session": True,
         "group": True,
         "run": False,
+        "task": False,
     }
     env.set_browser(None)
     assert (await env.client.get("/api/setup")).json()["browser"] is False
