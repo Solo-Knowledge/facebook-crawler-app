@@ -102,8 +102,8 @@ App và tiến trình ngầm chỉ trao đổi qua database, không gọi nhau t
 - Tạo bằng định nghĩa XML, đăng ký cho đúng người dùng hiện tại, kiểu đăng nhập `InteractiveToken`, quyền thường. Kiểu này chỉ chạy khi người dùng đã đăng nhập và không cần mật khẩu. Nút tạo tác vụ không được đòi quyền quản trị.
 - Gọi mỗi 5 phút, gọi khi người dùng này đăng nhập, chạy cả khi dùng pin, không giới hạn thời gian chạy, không mở bản thứ hai, không đánh thức máy, không hiện cửa sổ.
 - Hệ thống có nút cài, gỡ và tình trạng: chưa cài, đang hoạt động, bị tắt, trỏ sai thư mục, lần gọi gần nhất. Trỏ sai thư mục thì cho cài lại. Windows từ chối (ví dụ máy công ty) thì hiện lý do.
-- Bật lịch khi chưa có tác vụ thì app đề nghị cài trước; chưa cài được thì lịch không bật. Thiết lập lần đầu có thêm bước cài tác vụ, được phép bỏ qua.
-- Trên Linux/WSL không có tác vụ: "Chạy ngay" vẫn chạy, còn lịch chỉ chạy khi gọi tiến trình ngầm bằng tay. Hệ thống ghi rõ điều này.
+- Bật lịch khi chưa có tác vụ thì app đề nghị cài trước; trên Windows, chưa cài được thì lịch không bật. Thiết lập lần đầu có thêm bước cài tác vụ, được phép bỏ qua.
+- Trên Linux/WSL không có tác vụ: "Chạy ngay" vẫn chạy, còn lịch vẫn bật được nhưng chỉ chạy khi gọi tiến trình ngầm bằng tay. Hệ thống ghi rõ điều này.
 - Màn hình chờ hiện tại đang có ô mật khẩu Windows và câu "kể cả khi không ai đăng nhập"; cả hai phải bỏ.
 
 ### Nâng cấp và chuyển chỗ dữ liệu
@@ -119,7 +119,7 @@ Các bước nối tiếp nhau trong một trình duyệt: [Chốt phần gộp;
 1. **Kiểm tra session.**
 2. **Đọc bài mới**, dừng theo mốc như hiện nay.
 3. **Quét hoạt động gần đây**, chỉ khi đã qua 6 giờ từ lần quét trước, hoặc khi là "Chạy ngay".
-4. **Đọc bình luận** của tối đa 20 bài đến hạn, dù bài đó có xuất hiện ở bước 2 và 3 hay không.
+4. **Đọc bình luận** của tối đa 20 bài đến hạn, dù bài đó có xuất hiện ở bước 2 và 3 hay không. Với "Chạy ngay", mọi bài vừa gặp ở bước 2 và 3 cũng coi là đến hạn, để bấm tay luôn thấy bình luận mới nhất. [Đề xuất]
 5. **Đặt hạn kế tiếp.**
 
 Mỗi bước có giới hạn thời gian riêng (15 phút) và kết quả riêng. Bước sau lỗi không xóa kết quả bước trước. Bước 2 lỗi thì bỏ bước 3 nhưng vẫn làm bước 4 nếu session và nhóm còn mở được. Kết quả của cả lượt vẫn lấy theo bước đọc bài mới.
@@ -144,13 +144,14 @@ Phần B phải bắt đầu bằng việc thử cách này trên Facebook thậ
 | Chưa đọc lần nào | Ngay |
 | Có bình luận mới hoặc nội dung đổi | Lượt ghé kế tiếp |
 | Không đổi | 2 giờ, rồi tăng gấp đôi mỗi lần, tối đa 7 ngày |
-| Một phần hoặc chưa xác minh | Lượt kế tiếp, tối đa 3 lần liên tiếp; sau đó theo dòng "Không đổi" |
+| Một phần, chưa xác minh hoặc lỗi | Lượt kế tiếp, tối đa 3 lần liên tiếp; sau đó theo dòng "Không đổi" |
+| Chưa kịp đọc (hết giờ, bị dừng, mất session) | Giữ nguyên hạn, không tính là một lần đọc |
 | Chạm giới hạn 100 bình luận | Như có đổi hoặc không đổi, không coi là lỗi |
 | Không tìm thấy bài 3 lần liên tiếp | Ngừng cập nhật |
 
-- Quá 30 ngày không có hoạt động thì ngừng. Quét hoạt động gặp lại bài thì cập nhật trở lại. Hoạt động gồm: lúc đăng (không rõ thì lúc gặp lần đầu), lần cuối có bình luận mới, và lần cuối quét hoạt động thấy bài.
+- Quá 30 ngày không có hoạt động thì ngừng. Quét hoạt động gặp lại bài thì cập nhật trở lại. Hoạt động gồm: lúc đăng (không rõ thì lúc gặp lần đầu), lần cuối có bình luận mới, và lần cuối quét hoạt động thấy bài **được đẩy lên**. Bài chỉ được lướt qua ở vùng không đổi thì không tính.
 - Quá 20 bài đến hạn thì lấy theo thứ tự: bài chưa đọc lần nào (mới nhất trước), bài vừa có hoạt động, rồi hạn cũ nhất. Phần còn lại chờ lượt sau và app hiện số bài đang chờ của nhóm.
-- Bài đã có trước khi nâng cấp được coi là đến hạn nếu còn trong 30 ngày.
+- Bài đã có trước khi nâng cấp, còn trong 30 ngày, được trải hạn đều trong 7 ngày đầu và xếp sau các bài khác. Cảnh báo năng lực không tính số bài này. [Đề xuất]
 - Nhóm tắt bình luận thì bỏ bước 4.
 
 "Tối đa 3 lần" là cần thiết: khi thử thật, 2 trên 10 bài luôn "chưa xác minh" một cách hợp lệ (bình luận bị ẩn, bài khóa bình luận). Không có giới hạn này thì chúng chiếm chỗ mãi.
@@ -173,14 +174,26 @@ Phần B phải bắt đầu bằng việc thử cách này trên Facebook thậ
 - "Đã xác nhận có quyền" nghĩa là session từng mở được nhóm, hoặc nhóm có trong danh sách đã tham gia mà app quét bằng session đó. Mở không được thì xác nhận bị hủy. App phải lưu các xác nhận này; hiện chưa lưu.
 - Trần mặc định 10 lượt mỗi giờ mỗi session, tính cả "Chạy ngay" và lượt lỗi, chỉnh được ở Hệ thống. Chạm trần thì "Chạy ngay" cũng chờ và hiện lý do.
 - Session hỏng giữa lượt: nhóm được chạy lại bằng session khác, không tính lỗi cho nhóm. Không có session nào thì nhóm chờ kèm lý do, và tự chạy tiếp khi session dùng được lại.
-- Người dùng đang đăng nhập hoặc kiểm tra một session thì nhóm dùng session đó chờ. Ngược lại, session đang crawl thì app báo bận như hiện nay.
+- Người dùng đang đăng nhập hoặc kiểm tra một session thì nhóm dùng session đó chờ. Ngược lại, session đang crawl thì app cho chọn chờ lượt đó xong hoặc dừng lượt; trong lúc chờ, tiến trình ngầm không nhận lượt mới cho session này, để session bận liên tục vẫn đăng nhập lại được. [Đề xuất]
 - App không bao giờ tự vượt checkpoint.
 
 ## 9. Lỗi và cảnh báo
 
 - Lỗi tải trang được thử lại tối đa 2 lần trong lượt.
 - Bước đọc bài mới lỗi thì cả lượt là lỗi: hẹn lại sau 10 phút, tăng gấp đôi đến 6 giờ, vẫn theo khung giờ. Thành công hoặc "Một phần" thì về nhịp thường. Chỉ bước hoạt động hay bình luận lỗi thì vẫn theo nhịp thường.
-- **Mất mạng** (không mở được Facebook khi kiểm tra session) là lỗi hệ thống: không tính cho nhóm, tiến trình ngầm thoát và thử lại ở lần gọi sau. [Đề xuất]
+
+Xử lý theo từng loại: [Đề xuất]
+
+| Chuyện xảy ra | Xử lý | Tính lỗi nhóm | Tính vào trần |
+|---|---|---|---|
+| Không đọc được bài nào, không mở được trang nhóm, quá thời gian mà chưa đọc được bài nào, lỗi không mong đợi | Hẹn lại 10 phút, tăng dần | Có | Có |
+| Nhóm không cho session này vào | Hủy xác nhận, thử session khác. Hết session thì hẹn lại như lỗi nhóm | Chỉ khi hết session | Có |
+| Session cần đăng nhập hoặc xác minh | Thử session khác, hoặc chờ | Không | Có |
+| Session thiếu, đang bận hoặc chạm trần | Chờ, không tạo lượt chạy | Không | Không |
+| Không mở được trình duyệt, không mở được Facebook | Lỗi hệ thống, xem dưới | Không | Không |
+| Bị ngắt | Chạy lại ngay. Từ lần thứ 3 liên tiếp của cùng nhóm thì hẹn lại như lỗi nhóm | Từ lần thứ 3 | Có |
+
+**Lỗi hệ thống:** nhóm giữ nguyên hạn; tiến trình ngầm không nhận thêm nhóm, để các lượt đang chạy xong rồi thoát, và thử lại ở lần gọi sau. Lịch sử chỉ ghi một mục cho cả chuỗi lỗi giống nhau, không thêm một dòng mỗi 5 phút.
 
 Mục mới trong "Cần xử lý", tự biến mất khi hết nguyên nhân:
 
@@ -188,6 +201,8 @@ Mục mới trong "Cần xử lý", tự biến mất khi hết nguyên nhân:
 |---|---|---|
 | Tác vụ Windows thiếu, bị tắt hoặc trỏ sai | Lịch đang bật | B |
 | Chạy ngầm không hoạt động | Có nhóm chạy được đã đến hạn mà tiến trình ngầm không có dấu hiệu gì quá 15 phút máy thức | B |
+| Không mở được trình duyệt | Ngay lần đầu | A |
+| Không mở được Facebook | 3 lần gọi liên tiếp | B |
 | Nhóm không có session dùng được | Đang chờ session | B |
 | Nhóm lỗi liên tiếp | 3 lần | C |
 | "Một phần" liên tiếp | 3 lần đọc bài mới; gợi ý tăng giới hạn hoặc rút ngắn nhịp | C |
@@ -252,6 +267,7 @@ Chủ dự án thử trên máy Windows:
 
 | Trước | Nay |
 |---|---|
+| Bị ngắt luôn chạy lại, không giới hạn | Từ lần thứ 3 liên tiếp thì hẹn lại như lỗi nhóm |
 | Bốn loại việc riêng trong hàng đợi | Một lượt ghé gộp, lịch ghi trên từng nhóm; lấy bài cũ sẽ thêm ở chặng 3 |
 | "Quét bài mới mỗi 2 giờ" | "Nhịp ghé" 2 giờ, gồm cả bình luận |
 | Bình luận có đổi thì 30 phút, một phần thì 10 phút | Lượt ghé kế tiếp; một phần có giới hạn 3 lần |
