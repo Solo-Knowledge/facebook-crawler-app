@@ -280,8 +280,7 @@ async def test_losing_the_hold_during_comments_opens_no_further_post(
     monkeypatch.setattr(BrowserRuntime, "refresh_comments", refresh)
     with write_guard(refuse_after(lambda: world.count(Comment), 1)), pytest.raises(HoldLostError):
         await world.crawl()
-    # The second post is opened, its write is refused, and the per-post handler lets it out.
-    assert len(opened) == 2
+    assert len(opened) == 1  # the hold is checked before the second post is opened
     assert world.count(Comment) == 1
     assert_profile_free(world)
 
@@ -473,4 +472,23 @@ async def test_errors_carry_no_page_content(
     assert "bí mật" not in caplog.text
     stored = b"".join(p.read_bytes() for p in world.env.paths.base.glob("test.db*"))
     assert stored and "bí mật".encode() not in stored
+    assert_profile_free(world)
+
+
+async def test_losing_the_hold_while_stopping_still_raises_the_cancellation(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    started = asyncio.Event()
+
+    async def hang(*args: Any, **kwargs: Any) -> Any:
+        started.set()
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(BrowserRuntime, "scan_feed", hang)
+    with write_guard(refuse_after(lambda: int(started.is_set()), 1)):
+        task = asyncio.create_task(world.crawl())
+        await started.wait()
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
     assert_profile_free(world)

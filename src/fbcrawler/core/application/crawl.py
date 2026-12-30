@@ -166,16 +166,19 @@ class GroupCrawler:
         except HoldLostError:
             raise  # the group is no longer ours: write nothing more
         except asyncio.CancelledError:
-            await _uninterrupted(self._end_step(run, RunResult.STOPPED, "STOPPED_BY_USER"))
+            with contextlib.suppress(HoldLostError):
+                await _uninterrupted(self._end_step(run, RunResult.STOPPED, "STOPPED_BY_USER"))
             raise
         except SessionBusyError:
             # Another browser has the session: this is no visit at all, so leave no run.
             run.attempt_id = None
             run.discarded = True
-            await _uninterrupted(self._runs.discard(run_id))
+            with contextlib.suppress(HoldLostError):
+                await _uninterrupted(self._runs.discard(run_id))
             raise
         except BrowserLaunchError:
-            await _uninterrupted(self._end_step(run, RunResult.FAILED, "BROWSER_FAILED"))
+            with contextlib.suppress(HoldLostError):
+                await _uninterrupted(self._end_step(run, RunResult.FAILED, "BROWSER_FAILED"))
             raise
         except Exception as error:  # noqa: BLE001 - recorded, so that the queue goes on
             # Only the kind of the error: its message can quote the page.
@@ -314,6 +317,7 @@ class GroupCrawler:
         try:
             async with asyncio.timeout(limits.step_seconds):
                 for draft in drafts:
+                    await self._runs.check_hold()  # no page is visited once the hold is lost
                     try:
                         outcome = await self._runtime.refresh_comments(
                             run.ref,

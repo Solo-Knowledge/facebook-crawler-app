@@ -83,6 +83,10 @@ class RunRepository:
             self._factory, lambda s: close_open_runs(s, None, "APP_CLOSED", now), write=True
         )
 
+    async def check_hold(self) -> None:
+        """Run the active write guard, if any, without writing anything."""
+        await transact(self._factory, lambda _s: None, write=True)
+
     async def discard(self, run_id: UUID) -> None:
         """Delete a run and its steps."""
         await transact(self._factory, lambda s: _discard(s, run_id), write=True)

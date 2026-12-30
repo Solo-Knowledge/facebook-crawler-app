@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import UTC, datetime
 from uuid import uuid4
 
 import pytest
@@ -20,8 +21,6 @@ def refuse(session: Session) -> None:
 
 
 def insert_group(session: Session) -> None:
-    from datetime import UTC, datetime
-
     now = datetime.now(UTC)
     session.add(
         Group(
