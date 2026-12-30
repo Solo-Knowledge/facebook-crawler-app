@@ -291,6 +291,7 @@ class Worker:
             if self._browser_failed_before and visit.run_id is not None:
                 # One failed run is enough until the browser works again.
                 await self._runs.discard(visit.run_id)
+            self._browser_failed_before = True  # a failure of another visit adds no run
             self._problem = Problem(BROWSER_FAILED, str(failure))
             self._halted = True
             await self._work.set_problem(self._problem)

@@ -450,6 +450,8 @@ async def test_killed_engine_is_replaced_and_no_group_is_lost(bench: Bench) -> N
     await bench.work.request([a], T0)
     first = start(bench.engine())
     await until(lambda: bench.crawler.progressed == [a])
+    # A real kill writes nothing; here the cancelled crawl may still record its run as
+    # stopped. What matters is that the next engine finishes the group.
     first.cancel()
     with contextlib.suppress(asyncio.CancelledError):
         await first
@@ -494,6 +496,20 @@ async def test_bad_browser_leaves_one_failed_run_over_three_wakes(bench: Bench) 
     snap = await bench.work.snapshot(now())
     assert snap.problem is not None and snap.problem.code == "BROWSER_FAILED"
     assert [w.target_id for w in snap.waiting] == [a]
+
+
+async def test_two_browser_failures_in_one_wake_leave_one_failed_run(bench: Bench) -> None:
+    a, b = bench.group(uuid4()), bench.group(uuid4())
+    error = BrowserLaunchError("/x", "1.0", "2.0", "Không mở được trình duyệt")
+    bench.crawler.fail[a] = error
+    bench.crawler.fail[b] = error
+    await bench.work.request([a, b], T0)
+    await finished(start(bench.engine()))
+    assert sorted(map(str, bench.crawler.started)) == sorted(map(str, (a, b)))
+    assert len(await bench.runs.list()) == 1
+    snap = await bench.snapshot()
+    assert snap.problem is not None and snap.problem.code == BROWSER_FAILED
+    assert {w.target_id for w in snap.waiting} == {a, b}
 
 
 async def test_a_working_browser_clears_the_problem(bench: Bench) -> None:
