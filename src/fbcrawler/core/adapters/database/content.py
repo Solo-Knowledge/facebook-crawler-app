@@ -21,6 +21,7 @@ from fbcrawler.core.adapters.database.models import (
     Post,
     PostObservation,
 )
+from fbcrawler.core.adapters.database.unit import current_write_guard
 from fbcrawler.core.domain.observations import (
     ActorDraft,
     CommentDraft,
@@ -79,7 +80,13 @@ class ContentRepository:
     ) -> PersistResult:
         """Save one post of the feed step, with any comments the draft carries."""
         return await asyncio.to_thread(
-            self._write, self._post_step, attempt_id, group_id, draft, observation
+            self._write,
+            self._post_step,
+            attempt_id,
+            group_id,
+            draft,
+            observation,
+            current_write_guard(),
         )
 
     async def ingest_comments(
@@ -87,7 +94,13 @@ class ContentRepository:
     ) -> PersistResult:
         """Save the comments of a post; the post itself is only created when missing."""
         return await asyncio.to_thread(
-            self._write, self._comments_step, attempt_id, group_id, draft, observation
+            self._write,
+            self._comments_step,
+            attempt_id,
+            group_id,
+            draft,
+            observation,
+            current_write_guard(),
         )
 
     async def posts_of_run(self, run_id: UUID) -> list[PostRow]:
@@ -105,11 +118,14 @@ class ContentRepository:
         group_id: UUID,
         draft: PostDraft,
         observation: Observation,
+        guard: Callable[[Session], None] | None,
     ) -> PersistResult:
         """Run one step in a single transaction: all of the post is saved, or none."""
         session = self._session_factory()
         try:
             session.connection(execution_options={"write_lock": True})
+            if guard is not None:
+                guard(session)
             result = step(session, attempt_id, group_id, draft, observation, datetime.now(UTC))
             session.commit()
             return result

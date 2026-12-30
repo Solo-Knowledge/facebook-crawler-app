@@ -24,6 +24,7 @@ from fbcrawler.core.adapters.browser.session import check_session
 from fbcrawler.core.adapters.database.content import CHANGED, NEW, ContentRepository
 from fbcrawler.core.adapters.database.runs import RunRepository
 from fbcrawler.core.adapters.database.targets import Target, TargetRepository
+from fbcrawler.core.adapters.database.work import HoldLostError
 from fbcrawler.core.application.sessions import SessionService
 from fbcrawler.core.config.settings import CrawlLimits
 from fbcrawler.core.domain.crawl import CrawlConfig
@@ -74,6 +75,7 @@ class _Run:
     comment_posts_total: int = 0
     comments: int = 0
     drafts: list[PostDraft] = field(default_factory=list)
+    discarded: bool = False
 
     def progress(self) -> None:
         shown = CrawlProgress(
@@ -158,10 +160,19 @@ class GroupCrawler:
             session_name=session_name,
         )
         run = _Run(run_id, target, limits, on_progress)
+        run.progress()  # the caller learns the run id before the browser opens
         try:
             await self._execute(run, headed)
+        except HoldLostError:
+            raise  # the group is no longer ours: write nothing more
         except asyncio.CancelledError:
             await _uninterrupted(self._end_step(run, RunResult.STOPPED, "STOPPED_BY_USER"))
+            raise
+        except SessionBusyError:
+            # Another browser has the session: this is no visit at all, so leave no run.
+            run.attempt_id = None
+            run.discarded = True
+            await _uninterrupted(self._runs.discard(run_id))
             raise
         except BrowserLaunchError:
             await _uninterrupted(self._end_step(run, RunResult.FAILED, "BROWSER_FAILED"))
@@ -192,11 +203,7 @@ class GroupCrawler:
             await self._end_step(run, RunResult.FAILED, str(known[session_id]))
             return
 
-        try:
-            run.ref = await self._runtime.open(profile, headed=headed)
-        except SessionBusyError:
-            await self._end_step(run, RunResult.FAILED, "SESSION_BUSY")
-            return
+        run.ref = await self._runtime.open(profile, headed=headed)
         run.profile_dir = self._runtime.profile_dir(run.ref)
         run.progress()
 
@@ -315,6 +322,8 @@ class GroupCrawler:
                             on_snapshot,
                             end_wait_ms=self._end_wait_ms,
                         )
+                    except HoldLostError:
+                        raise
                     except Exception as error:
                         task = asyncio.current_task()
                         if task is not None and task.cancelling():
@@ -401,7 +410,10 @@ class GroupCrawler:
             if run.ref is not None:
                 await self._close_browser(run.ref, run.profile_dir)
         finally:
-            await self._runs.finish(run.run_id)
+            if not run.discarded:
+                # A run that lost its hold stays open; the one who took over closes it.
+                with contextlib.suppress(HoldLostError):
+                    await self._runs.finish(run.run_id)
 
     async def _close_browser(self, ref: BrowserRef, profile_dir: Path | None) -> None:
         """Close the browser; one that hangs is killed so that the session is free."""

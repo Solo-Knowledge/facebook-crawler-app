@@ -155,7 +155,7 @@ class WorkRepository:
         return check
 
     async def _write[T](self, job: Callable[[Session], T]) -> T:
-        return await transact(self._factory, job, write=True)
+        return await transact(self._factory, job, write=True, guarded=False)
 
 
 def _alive(row: TargetWork, now: datetime, holder: UUID | None = None) -> bool:
