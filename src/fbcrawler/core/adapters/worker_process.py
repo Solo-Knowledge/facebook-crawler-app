@@ -6,6 +6,8 @@ import os
 import subprocess
 import sys
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import IO, Any, Protocol
 
@@ -94,6 +96,32 @@ def ask_to_leave(paths: Paths) -> None:
 
 def clear_leave(paths: Paths) -> None:
     (paths.base / LEAVE_FILE).unlink(missing_ok=True)
+
+
+class WorkerBusyError(Exception):
+    """The worker did not leave in time; the message is Vietnamese."""
+
+
+@contextmanager
+def without_worker(paths: Paths, wait: float = 30) -> Iterator[None]:
+    """Run a block while no worker runs: ask it to leave, hold its lock, then let it start again.
+
+    Raises WorkerBusyError (and withdraws the request) when the worker stays.
+    """
+    ask_to_leave(paths)
+    lock = WorkerLock(paths)
+    try:
+        if not lock.acquire(wait):
+            raise WorkerBusyError(
+                "Chạy ngầm chưa dừng được nên app chưa nâng cấp dữ liệu. "
+                "Hãy đợi một phút rồi mở lại app."
+            )
+        try:
+            yield
+        finally:
+            lock.release()
+    finally:
+        clear_leave(paths)
 
 
 def must_leave(paths: Paths, now: float) -> bool:

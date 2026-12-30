@@ -16,6 +16,7 @@ from pathlib import Path
 from sqlalchemy.engine import URL, make_url
 
 from fbcrawler.core.adapters.database.engine import (
+    SCHEMA_VERSION,
     DatabaseOpenError,
     SchemaMismatchError,
     SessionFactory,
@@ -105,6 +106,19 @@ def plan_move(paths: Paths, settings: AppSettings, folder: str, use_existing: bo
     elif current is not None and free_bytes(chosen) < database_size(current) * 2:
         raise LocationError("Ổ đĩa này không đủ chỗ trống cho dữ liệu hiện có")
     return target
+
+
+def needs_quiet(settings: AppSettings) -> bool:
+    """Whether opening will move or upgrade the file, which no worker may use meanwhile."""
+    if settings.next_database is not None:
+        return True
+    file = database_file(settings.database_url)
+    if file is None:
+        return False
+    try:
+        return 0 < check_version(file) < SCHEMA_VERSION
+    except (SchemaMismatchError, DatabaseOpenError):
+        return False  # opening reports it
 
 
 def open_configured(store: SettingsStore) -> tuple[SessionFactory, str | None]:

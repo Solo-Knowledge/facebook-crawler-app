@@ -54,10 +54,11 @@ Sau các lượt ở bước 2, 4 và 5:
 
 ## 6. Nâng cấp lên bản mới
 
-1. Đóng app (nếu đang crawl, app hỏi; lượt đó sẽ dừng).
-2. Tải bản mới như mục 1.
-3. Xóa thư mục chương trình cũ và giải nén bản mới vào cùng chỗ (hoặc đổi tên thư mục cũ để giữ lại).
-4. Mở lại app.
+1. Bấm Tạm dừng tất cả, đợi Hệ thống báo có thể thay thư mục app.
+2. Đóng app (nếu đang crawl, app hỏi; lượt đó sẽ dừng).
+3. Tải bản mới như mục 1.
+4. Xóa thư mục chương trình cũ và giải nén bản mới vào cùng chỗ (hoặc đổi tên thư mục cũ để giữ lại).
+5. Mở lại app, rồi bấm Tiếp tục.
 
 Dữ liệu (session, nhóm, kết quả đã đọc, cài đặt, nhật ký) nằm ở `%LOCALAPPDATA%\FacebookCrawler`, tách khỏi thư mục chương trình nên thay chương trình không mất dữ liệu. Khi bản mới có cấu trúc dữ liệu mới, app tự nâng cấp file SQLite và **sao lưu file cũ trước** (bản sao nằm cạnh file dữ liệu). Nâng cấp lỗi thì file cũ còn nguyên và app báo rõ. Dữ liệu của phiên bản mới hơn thì bản cũ từ chối mở; hãy dùng bản mới. Đừng tự xóa hoặc chép thư mục dữ liệu đi nơi khác.
 
