@@ -15,6 +15,7 @@ from fbcrawler.core.adapters.browser.facebook.comment_parser import (
     COMMENT_SELECTOR,
     IS_MARKED_JS,
 )
+from fbcrawler.core.adapters.browser.facebook.post_time import LINK_LABEL_JS
 from fbcrawler.core.adapters.browser.facebook.text_expansion import expand_text
 from fbcrawler.core.domain.observations import ActorDraft, PostDraft
 from fbcrawler.core.domain.time_range import parse_time
@@ -62,6 +63,10 @@ def canonical_post_permalink(raw_url: str) -> str | None:
         path_match = re.match(r"^/groups/([^/]+)/(posts|permalink)/(\d+)/?$", parsed.path)
         if path_match:
             return f"https://www.facebook.com/groups/{path_match.group(1)}/{path_match.group(2)}/{path_match.group(3)}/"
+        group = re.match(r"^/groups/([^/]+)/?$", parsed.path)
+        named = parse_qs(parsed.query).get("multi_permalinks", [""])[0]
+        if group and named.isdigit():
+            return f"https://www.facebook.com/groups/{group.group(1)}/posts/{named}/"
         if parsed.path == "/permalink.php":
             fbid = parse_qs(parsed.query).get("story_fbid")
             if fbid and fbid[0].isdigit():
@@ -80,7 +85,10 @@ def _names_other_post(href: str, post_id: str) -> bool:
     except ValueError:
         return False
     match = re.search(r"/(?:posts|permalink)/([^/]+)", parsed.path)
-    named = match.group(1) if match else parse_qs(parsed.query).get("story_fbid", [""])[0]
+    query = parse_qs(parsed.query)
+    named = match.group(1) if match else (query.get("story_fbid") or [""])[0]
+    if not named and parsed.path.startswith("/groups/"):
+        named = query.get("multi_permalinks", [""])[0]
     if named.isdigit():
         return named != post_id
     # One post can have both kinds of id, so another kind only counts outside groups.
@@ -126,10 +134,15 @@ async def parse_post(article: Locator, truncated: list[str] | None = None) -> Po
         "    if (!owner || owner === root || !root.contains(owner)) return true;"
         "    return !root.matches(selector) && !marked(owner, selector);"
         "  });"
+        # In its own dialog a post is named in the query of a link to the group.
+        "  const namesPost = href => {"
+        "    const url = new URL(href, 'https://www.facebook.com');"
+        "    return /\\/(?:posts|permalink)\\/\\d+(?:\\/|$)/.test(url.pathname)"
+        "      || (/^\\/groups\\/[^/]+\\/?$/.test(url.pathname) && /^\\d+$/.test(url.searchParams.get('multi_permalinks') || ''));"
+        "  };"
         "  const postLink = mine.find(el => {"
         "    const href = el.getAttribute('href') || '';"
-        "    if (/comment_id=|reply_comment_id=/.test(href)) return false;"
-        "    return /\\/(?:posts|permalink)\\/\\d+(?:\\/|$)/.test(new URL(href, 'https://www.facebook.com').pathname);"
+        "    return !/comment_id=|reply_comment_id=/.test(href) && namesPost(href);"
         "  }) || (root.querySelector('[data-ad-rendering-role=\"story_message\"]') && mine.find(el => {"
         "    const href = el.getAttribute('href') || '';"
         "    return /comment_id=|reply_comment_id=/.test(href) && /\\/(?:posts|permalink)\\/\\d+(?:\\/|$)/.test(new URL(href, 'https://www.facebook.com').pathname);"
@@ -150,13 +163,14 @@ async def parse_post(article: Locator, truncated: list[str] | None = None) -> Po
         # Comments that disagree identify nothing.
         "    return found.size === 1 ? [...found.values()][0] : '';"
         "  };"
+        f"  const label = {LINK_LABEL_JS};"
         "  return {"
         "    authorName: author?.textContent?.trim() || author?.getAttribute('aria-label') || null,"
         "    authorHref: author?.getAttribute('href') || '',"
         "    content: content?.textContent?.trim() || '',"
         "    postHref: postLink?.getAttribute('href') || '',"
         "    commentHref: root.querySelector('[data-ad-rendering-role=\"story_message\"]') ? fromComments() : '',"
-        "    links: links.map(el => ({aboveText: !!content && !!(el.compareDocumentPosition(content) & 4), href: el.getAttribute('href') || '', label: el.getAttribute('aria-label') || el.textContent?.trim() || ''}))"
+        "    links: links.map(el => ({aboveText: !!content && !!(el.compareDocumentPosition(content) & 4), href: el.getAttribute('href') || '', label: label(el)}))"
         "  };"
         "}",
         COMMENT_SELECTOR,

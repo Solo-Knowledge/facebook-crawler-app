@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import contextlib
 import re
-import unicodedata
 from collections.abc import Callable
 
 from playwright.async_api import Error as PlaywrightError
@@ -12,9 +11,12 @@ from playwright.async_api import JSHandle, Locator, Page
 
 from fbcrawler.core.adapters.browser.facebook.page_helpers import (
     ARTICLES,
+    choose_menu_item,
     dismiss_dialogs,
+    label_title,
     snapshot,
     ticks,
+    visible_text,
 )
 
 NEW_POSTS = ("Bài viết mới", "New posts")
@@ -23,24 +25,33 @@ _MOST_RELEVANT = ("Phù hợp nhất", "Most relevant")
 _SORTS = (NEW_POSTS, RECENT_ACTIVITY, _MOST_RELEVANT)
 # A switcher may introduce the name of the sort, but never says anything else around it.
 _SORT_PREFIX = r"(?:(?:sắp xếp theo|sort by)\s*:?\s*)?"
+# The switcher can also say what it is for on a line of its own, above the name of the sort.
+_CAPTION = re.compile(r"(?:sort\b[^\n]*\bby|sắp xếp[^\n]*)\s*:?\s*\n", re.IGNORECASE)
 _SWITCHER_WAIT_MS = 3000
-_MENU_WAIT_MS = 1500
+_SWITCH_WAIT_MS = 1500
 _SWITCHER = (
     '#feed-filter [role="button"], '
     '[role="region"][aria-label*="Sắp xếp" i] [role="button"], '
     '[role="region"][aria-label*="Sort" i] [role="button"], '
+    # In the feed, but not in a post.
+    '[role="feed"] > :not([aria-posinset], :has([aria-posinset])) '
+    '[role="button"][aria-haspopup], '
     'button[aria-haspopup="menu"], '
     "#feed-mode-btn"
 )
-_MENU_ITEMS = '[role="menuitem"], [role="menuitemradio"], [role="option"]'
 _ARTICLE_NODES_JS = "selector => Array.from(document.querySelectorAll(selector))"
 _ALL_DETACHED_JS = "nodes => nodes.length > 0 && nodes.every(node => !node.isConnected)"
 
 
 def _names(label: str, sort: tuple[str, ...]) -> bool:
     """Whether the first line of a label is the sort; later lines only describe it."""
-    title = unicodedata.normalize("NFC", label).strip().partition("\n")[0].strip()
+    title = label_title(label)
     return any(re.fullmatch(_SORT_PREFIX + name, title, re.IGNORECASE) for name in sort)
+
+
+def _shows(label: str, sort: tuple[str, ...]) -> bool:
+    """Whether the label of a switcher names the sort, under its caption if it has one."""
+    return _names(label, sort) or _names(_CAPTION.sub("", visible_text(label), count=1), sort)
 
 
 async def _find_switcher(
@@ -58,31 +69,19 @@ async def _find_switcher(
                 if not await button.is_visible():
                     continue
                 label = await button.inner_text(timeout=1000)
-                if any(_names(label, sort) for sort in _SORTS):
+                if any(_shows(label, sort) for sort in _SORTS):
                     return button, label
                 fallback = fallback or (button, label)
     return fallback
-
-
-async def _choose_menu_item(
-    page: Page, sort: tuple[str, ...], check_active: Callable[[], None]
-) -> bool:
-    """Click the menu item of the sort, waiting for the menu to appear."""
-    async for _ in ticks(_MENU_WAIT_MS, check_active):
-        for item in await page.locator(_MENU_ITEMS).all():
-            if await item.is_visible() and _names(await item.inner_text(timeout=1000), sort):
-                await item.click(timeout=1500)
-                return True
-    return False
 
 
 async def _switcher_shows(
     page: Page, sort: tuple[str, ...], check_active: Callable[[], None]
 ) -> bool:
     """Whether a label names the wanted sort after switching."""
-    async for _ in ticks(_MENU_WAIT_MS, check_active):
+    async for _ in ticks(_SWITCH_WAIT_MS, check_active):
         found = await _find_switcher(page, 0, check_active)
-        if found and _names(found[1], sort):
+        if found and _shows(found[1], sort):
             return True
     return False
 
@@ -118,24 +117,46 @@ async def _wait_for_reload(
     return False
 
 
-async def select_sort(
+async def _select_once(
     page: Page, sort: tuple[str, ...], reload_wait_ms: int, check_active: Callable[[], None]
-) -> bool:
-    """Put the feed in the wanted order; True only if that could be verified."""
+) -> bool | None:
+    """Try to sort the feed; None if the switcher took the sort but the feed did not."""
     await dismiss_dialogs(page)
     found = await _find_switcher(page, _SWITCHER_WAIT_MS, check_active)
     if found is None:
         return False
     switcher, label = found
-    if _names(label, sort):
+    if _shows(label, sort):
         return True
     with contextlib.suppress(PlaywrightError):
         old_nodes = await page.evaluate_handle(_ARTICLE_NODES_JS, ARTICLES)
         before = await snapshot(page)
         await switcher.click(timeout=2000)
-        if await _choose_menu_item(page, sort, check_active) and await _switcher_shows(
-            page, sort, check_active
-        ):
+        if await choose_menu_item(
+            page, lambda title: _names(title, sort), check_active
+        ) and await _switcher_shows(page, sort, check_active):
             old_ids = before["ids"] if before else []
-            return await _wait_for_reload(page, old_nodes, old_ids, reload_wait_ms, check_active)
+            if await _wait_for_reload(page, old_nodes, old_ids, reload_wait_ms, check_active):
+                return True
+            return None
     return False
+
+
+async def select_sort(
+    page: Page, sort: tuple[str, ...], reload_wait_ms: int, check_active: Callable[[], None]
+) -> bool:
+    """Put the feed in the wanted order; True only if that could be verified.
+
+    Now and then Facebook renames the switcher and leaves the feed as it was, so then the
+    page is loaded again for one more try.
+    """
+    sorted_now = await _select_once(page, sort, reload_wait_ms, check_active)
+    if sorted_now is None:
+        with contextlib.suppress(PlaywrightError):
+            await page.reload(wait_until="domcontentloaded")
+            async for _ in ticks(reload_wait_ms, check_active):
+                now = await snapshot(page)
+                if now and now["ids"]:
+                    break
+            sorted_now = await _select_once(page, sort, reload_wait_ms, check_active)
+    return sorted_now is True

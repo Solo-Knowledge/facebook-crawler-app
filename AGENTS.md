@@ -37,6 +37,8 @@ uv run --locked python scripts/export_openapi.py  # regenerate web/openapi.json 
 
 - Every change to the SQLite schema must raise `SCHEMA_VERSION` (`core/adapters/database/engine.py`), add a migration from the previous version, and add a frozen fixture of the old schema in `tests/fixtures/database` with a test that upgrades it keeping the data. Never edit an existing frozen fixture. The app upgrades old files itself and backs them up first; it refuses files from a newer version.
 - The SQLite file may live outside the data folder (`database_url` in `settings.json`). A move is only planned while the app runs (`next_database`) and done at the next start by `core/adapters/database/location.py`, which never changes or removes the old file.
+- Facebook changes its layout: `tests/support/current.py` mimics the one seen at the end of 2026 (posts without an article role, nested dialogs, scrambled times). When a real page reads wrong, copy its structure there with made-up content before fixing the parser. Never address feed articles by index across a hover or scroll; use `pin`.
+- Real cookies for local checks live in `.cookies/` (ignored by Git). Never print or commit them.
 - A browser version other than Playwright's never blocks anything by itself; only `try_browser` decides whether a browser works.
 - When a feature is implemented, delete its key in `web/src/pending/features.ts` and its sample data in `web/src/pending/samples.ts`, and replace the placeholder with the real screen.
 - The app never calls `fbcli`. Code is ported from `facebook-crawler-cli`, which is frozen at v0.1.15.

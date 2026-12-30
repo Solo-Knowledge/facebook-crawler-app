@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import contextlib
 import re
-import unicodedata
 from collections.abc import Callable
 
 from playwright.async_api import Error as PlaywrightError
@@ -13,7 +12,11 @@ from playwright.async_api import Locator
 from fbcrawler.core.adapters.browser.facebook.comment_scope import count_comments
 from fbcrawler.core.adapters.browser.facebook.comment_target import KEPT_DIALOGS
 from fbcrawler.core.adapters.browser.facebook.loading import LoadWatch, ticks_until_quiet
-from fbcrawler.core.adapters.browser.facebook.page_helpers import dismiss_dialogs, ticks
+from fbcrawler.core.adapters.browser.facebook.page_helpers import (
+    dismiss_dialogs,
+    ticks,
+    visible_text,
+)
 
 _BUTTONS = '[role="button"], button'
 _NOUN = r"(bình luận|câu trả lời|phản hồi|comments?\b|repl(y|ies)\b)"
@@ -65,7 +68,7 @@ async def _buttons(scope: Locator, wanted: Callable[[str], bool]) -> Locator | N
     """Return the first visible button whose label is wanted."""
     buttons = scope.locator(_BUTTONS)
     for index, label in enumerate(await buttons.evaluate_all(_LABELS_JS)):
-        label = " ".join(unicodedata.normalize("NFC", label).split())
+        label = " ".join(visible_text(label).split())
         if not _COLLAPSE.search(label) and wanted(label):
             button = buttons.nth(index)
             if await button.is_visible():

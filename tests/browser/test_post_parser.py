@@ -281,3 +281,14 @@ async def test_own_time_link_may_lead_to_an_object(context: BrowserContext, href
 
     assert post is not None
     assert post.published_at_raw == "10 tháng 5, 2026"
+
+
+def test_canonical_post_permalink_of_a_post_named_in_the_query() -> None:
+    group = "https://www.facebook.com/groups/123/"
+
+    assert canonical_post_permalink(f"{group}?multi_permalinks=45&__cft__[0]=A") == (
+        f"{group}posts/45/"
+    )
+    assert canonical_post_permalink(f"{group}?multi_permalinks=45%2C46") is None
+    assert canonical_post_permalink(f"{group}?multi_permalinks=abc") is None
+    assert canonical_post_permalink(group) is None

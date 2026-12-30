@@ -77,6 +77,8 @@ Không gửi: cookie, các thư mục `profiles` và `staging` (chứa phiên đ
 
 - **Chưa chạy ngầm, chưa có lịch.** Đóng app thì dừng crawl; không có gì tự chạy khi app đóng hay khi khóa máy. Các phần "Lịch chạy", "Lượt chạy sắp tới", "Tác vụ Windows", "Giới hạn chạy ngầm" chỉ là giao diện chờ.
 - Chưa tải ảnh và video; chưa lấy bài cũ.
+- **Đọc bình luận chậm:** khoảng 10 đến 15 giây mỗi bài, nên 20 bài mất chừng 4 đến 5 phút.
+- Đã thử với Facebook hiển thị tiếng Anh. Tiếng Việt dựa trên các nhãn đã biết nhưng chưa thử lại với giao diện hiện nay.
 - **Một nhóm có thể bị tính hai lần.** Nhóm thêm bằng tên trong URL (`/groups/yeucaycanh`) và bằng ID số (`/groups/123456789`) được coi là hai nhóm, vì chưa có cách đọc ID số đáng tin. Hãy thêm mỗi nhóm bằng một kiểu duy nhất.
 - Dữ liệu thử nằm trong SQLite cục bộ và không tự chuyển sang database chính.
 - Workflow `App` build và tự kiểm tra bản `.exe`, nhưng lần chạy đầu tiên trên `windows-latest` ở pull request chưa chạy khi viết tài liệu này; chỉ dựa vào bản tải về khi lần chạy đó xanh. Việc mở cửa sổ thật, SmartScreen và hộp thoại khi đóng chưa được thử bằng tay trên Windows.

@@ -11,14 +11,16 @@ from playwright.async_api import Locator, Page
 
 from fbcrawler.core.adapters.browser.facebook.comment_parser import (
     COMMENT_SELECTOR,
+    IS_MARKED_JS,
     comment_flags,
 )
 from fbcrawler.core.adapters.browser.facebook.comment_scope import (
     OWN_POST_ATTRIBUTE,
     SCOPE_ATTRIBUTE,
 )
-from fbcrawler.core.adapters.browser.facebook.page_helpers import ARTICLES, ticks
+from fbcrawler.core.adapters.browser.facebook.page_helpers import ARTICLES, pin, ticks
 from fbcrawler.core.adapters.browser.facebook.post_parser import parse_post
+from fbcrawler.core.adapters.browser.facebook.post_time import reveal_time
 from fbcrawler.core.domain.observations import PostDraft
 
 # What a dialog has to hold to be a post's own dialog. A bare article is not enough: notification
@@ -34,11 +36,16 @@ KEPT_DIALOGS = f'{POST_CONTENT}, [role="progressbar"]'
 _STORY = '[data-ad-rendering-role="story_message"], div[data-ad-preview="message"]'
 # What a dialog that only interrupts offers, and a post that is still loading does not.
 _INTERSTITIAL = 'button:has-text("Not Now"), button:has-text("Để sau")'
-# A post unit is an outermost article, or a feed item that has no article inside.
-_OUTERMOST_JS = """elements => elements.map(element =>
-    element.matches('div[role="article"]')
-        ? !element.parentElement.closest('div[role="article"]')
-        : !element.querySelector('div[role="article"]'))"""
+# A post unit is an outermost article, or a feed item with no article inside but comments
+# and placeholders.
+_OUTERMOST_JS = f"""(elements, selector) => {{
+    const marked = {IS_MARKED_JS};
+    const isPost = article => !marked(article, selector) && !!article.querySelector('a[href]');
+    return elements.map(element =>
+        element.matches('div[role="article"]')
+            ? !element.parentElement.closest('div[role="article"]')
+            : !Array.from(element.querySelectorAll('div[role="article"]')).some(isPost));
+}}"""
 
 
 @dataclass(frozen=True)
@@ -63,16 +70,22 @@ class _Unit:
 async def _post_units(root: Page | Locator) -> list[_Unit]:
     """Return the posts under `root`, parsed where possible; comments are not posts."""
     elements = root.locator(ARTICLES)
-    outermost: list[bool] = await elements.evaluate_all(_OUTERMOST_JS)
+    pinned = await pin(elements)
+    outermost: list[bool] = await elements.evaluate_all(_OUTERMOST_JS, COMMENT_SELECTOR)
     comment = await comment_flags(elements)
     units = []
-    for index, (is_outermost, is_comment) in enumerate(zip(outermost, comment, strict=False)):
-        element = elements.nth(index)
+    for element, is_outermost, is_comment in zip(pinned, outermost, comment, strict=False):
         if is_outermost and not is_comment:
             # Hidden posts are never the wanted one, but their comments must stay out.
             visible = await element.is_visible()
             truncated: list[str] = []
             post = await parse_post(element, truncated)
+            if (
+                visible
+                and (post is None or post.published_at is None)
+                and await reveal_time(element)
+            ):
+                post = await parse_post(element, truncated)
             units.append(_Unit(element, post, visible, bool(truncated)))
     return units
 
