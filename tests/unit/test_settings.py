@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -80,3 +82,33 @@ def test_tested_browser_is_saved_and_older_files_load_as_none(tmp_path: Path) ->
     file.write_text('{"database_url": "sqlite:///x.db", "tested_browser": 3}', encoding="utf-8")
     with pytest.raises(SettingsError):
         store.load()
+
+
+def test_settings_without_max_browsers_mean_two(tmp_path: Path) -> None:
+    (tmp_path / "settings.json").write_text('{"database_url": "sqlite:///x.db"}', encoding="utf-8")
+    assert SettingsStore(Paths.create(tmp_path)).load().max_browsers == 2
+
+
+@pytest.mark.parametrize("value", [0, 11])
+def test_max_browsers_out_of_range_is_refused(tmp_path: Path, value: int) -> None:
+    with pytest.raises(ValueError, match="max_browsers phải từ 1 đến 10"):
+        AppSettings(database_url="sqlite:///x.db", max_browsers=value)
+    (tmp_path / "settings.json").write_text(f'{{"max_browsers": {value}}}', encoding="utf-8")
+    with pytest.raises(SettingsError):
+        SettingsStore(Paths.create(tmp_path)).load()
+
+
+def test_save_waits_for_a_reader(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    real = os.replace
+    failures = [PermissionError(), PermissionError()]
+
+    def flaky(src: Any, dst: Any) -> None:
+        if failures:
+            raise failures.pop()
+        real(src, dst)
+
+    monkeypatch.setattr(os, "replace", flaky)
+    store = SettingsStore(Paths.create(tmp_path))
+    store.save(AppSettings(database_url="sqlite:///x.db", max_browsers=4))
+    assert store.load().max_browsers == 4
+    assert not failures
