@@ -101,6 +101,7 @@ _REASONS = {
     "STEP_TIMEOUT": "Bước chạy quá thời gian cho phép",
     "STOPPED_BY_USER": "Người dùng đã dừng",
     "APP_CLOSED": "Ứng dụng bị đóng khi đang chạy",
+    "WORKER_LOST": "Tiến trình chạy ngầm bị ngắt giữa chừng",
     "BROWSER_FAILED": "Không mở được trình duyệt",
     "SESSION_BUSY": "Phiên đang được dùng ở nơi khác",
     "SESSION_MISSING": "Nhóm chưa có phiên hoặc phiên đã bị xóa",

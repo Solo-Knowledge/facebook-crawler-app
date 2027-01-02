@@ -1,7 +1,8 @@
-"""Runs, their posts and the queue."""
+"""Runs, their posts and the requests the background worker serves."""
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
 from typing import Annotated
 from uuid import UUID
 
@@ -12,13 +13,15 @@ from fbcrawler.api.schemas import (
     AddedOut,
     ApiError,
     CommentOut,
+    PauseBody,
     PostDetailOut,
     PostOut,
+    ProblemOut,
     ProgressOut,
-    QueueCurrentOut,
     QueueOut,
     QueueWaitingOut,
     RunBody,
+    RunningOut,
     RunOut,
     StepOut,
     StopBody,
@@ -26,9 +29,12 @@ from fbcrawler.api.schemas import (
 from fbcrawler.api.services import Services
 from fbcrawler.core.adapters.database.content import PostRow
 from fbcrawler.core.adapters.database.runs import RunView
+from fbcrawler.core.adapters.worker_process import WorkerStartError
 from fbcrawler.core.domain.results import reason_text
 
 router = APIRouter()
+
+SEEN_SECONDS = 30  # a worker seen this recently counts as running
 
 
 def _run_out(view: RunView) -> RunOut:
@@ -101,7 +107,21 @@ async def start_runs(body: RunBody, services: Svc) -> AddedOut:
             "SESSION_PAUSED",
             f"Session của nhóm đang tạm dừng: {', '.join(on_hold)}. Hãy tiếp tục session trước khi chạy",
         )
-    return AddedOut(added=services.queue.add(body.group_ids))
+    if (await services.work.snapshot(datetime.now(UTC))).paused:
+        raise ApiError(
+            409, "WORKER_PAUSED", "Chạy ngầm đang tạm dừng; hãy tiếp tục trước khi chạy"
+        )
+    added = await services.work.request(body.group_ids, datetime.now(UTC))
+    _wake(services)
+    return AddedOut(added=added)
+
+
+def _wake(services: Services) -> None:
+    """Start the worker; when it cannot start the requests stay and the watch tries again."""
+    try:
+        services.wake_worker()
+    except WorkerStartError as error:
+        raise ApiError(409, "WORKER_NOT_STARTED", str(error)) from None
 
 
 @router.get("/runs", response_model=list[RunOut])
@@ -148,39 +168,81 @@ async def get_post(post_id: UUID, services: Svc) -> PostDetailOut:
     )
 
 
-async def _queue_out(services: Services) -> QueueOut:
-    snapshot = services.queue.snapshot()
-    names = {t.id: t.name for t in await services.targets.list()}
-    current = None
-    if snapshot.current is not None:
-        item = snapshot.current
-        progress = item.progress
-        current = QueueCurrentOut(
+def _progress(raw: dict[str, object] | None) -> ProgressOut | None:
+    """The progress the worker wrote, or None when it cannot be read."""
+    if raw is None:
+        return None
+    try:
+        return ProgressOut.model_validate(raw)
+    except ValueError:
+        return None
+
+
+async def queue_out(services: Services) -> QueueOut:
+    now = datetime.now(UTC)
+    snapshot = await services.work.snapshot(now)
+    targets = {t.id: t for t in await services.targets.list()}
+    session_names = {s.id: s.name for s in await services.sessions.list()}
+
+    def group_name(target_id: UUID) -> str:
+        target = targets.get(target_id)
+        return target.name if target is not None else ""
+
+    def session_name(target_id: UUID) -> str:
+        target = targets.get(target_id)
+        if target is None or target.session_id is None:
+            return ""
+        return session_names.get(target.session_id, "")
+
+    running = [
+        RunningOut(
             target_id=item.target_id,
-            group_name=names.get(item.target_id, ""),
+            group_name=group_name(item.target_id),
+            session_name=session_name(item.target_id),
             run_id=item.run_id,
             started_at=item.started_at,
-            progress=ProgressOut(**vars(progress)) if progress else None,
+            progress=_progress(item.progress),
             stopping=item.stopping,
         )
+        for item in snapshot.running
+    ]
+    problem = snapshot.problem
+    seen = snapshot.last_seen_at
     return QueueOut(
-        current=current,
+        running=running,
         waiting=[
-            QueueWaitingOut(target_id=t, group_name=names.get(t, "")) for t in snapshot.waiting
+            QueueWaitingOut(target_id=w.target_id, group_name=group_name(w.target_id))
+            for w in snapshot.waiting
         ],
-        halted_reason=snapshot.halted_reason,
+        paused=snapshot.paused,
+        problem=ProblemOut(code=problem.code, message=problem.text) if problem else None,
+        worker_seen=seen is not None and now - timedelta(seconds=SEEN_SECONDS) <= seen,
     )
 
 
 @router.get("/queue", response_model=QueueOut)
 async def get_queue(services: Svc) -> QueueOut:
-    return await _queue_out(services)
+    return await queue_out(services)
 
 
 @router.post("/queue/stop", response_model=QueueOut)
 async def stop_queue(body: StopBody, services: Svc) -> QueueOut:
+    """Ask the worker to stop; it returns at once and the state shows `stopping`."""
+    now = datetime.now(UTC)
     if body.all:
-        await services.queue.stop_all()
+        await services.work.stop(None, now)
+    elif body.target_id is not None:
+        await services.work.stop([body.target_id], now)
     else:
-        await services.queue.stop_current()
-    return await _queue_out(services)
+        running = (await services.work.snapshot(now)).running
+        await services.work.stop([r.target_id for r in running], now)
+    return await queue_out(services)
+
+
+@router.put("/queue/paused", response_model=QueueOut)
+async def set_paused(body: PauseBody, services: Svc) -> QueueOut:
+    """Pausing lets running visits finish; resuming with something waiting starts the worker."""
+    await services.work.set_paused(body.paused)
+    if not body.paused and (await services.work.snapshot(datetime.now(UTC))).waiting:
+        _wake(services)
+    return await queue_out(services)

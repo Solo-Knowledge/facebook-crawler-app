@@ -17,6 +17,7 @@ import { hrefOf, useRoute } from "../route";
 import { AddGroups } from "./dialogs/AddGroups";
 import { CookieImport } from "./dialogs/CookieImport";
 import { lastReason } from "./Runs";
+import { TASK_EXPLANATION, useTaskActions } from "./system/WindowsTask";
 
 type State = "locked" | "open" | "done";
 
@@ -141,7 +142,7 @@ function TrialStep() {
   const active =
     trial !== null &&
     snapshot !== undefined &&
-    (snapshot.current?.target_id === trial.target ||
+    (snapshot.running.some((r) => r.target_id === trial.target) ||
       snapshot.waiting.some((w) => w.target_id === trial.target));
   const ended = trial !== null && snapshot !== undefined && !active;
   // The newest run of that group that began after the click.
@@ -232,10 +233,40 @@ function TrialStep() {
   );
 }
 
+function TaskStep({ onSkip }: { onSkip: () => void }) {
+  const { problem, install } = useTaskActions();
+  return (
+    <div>
+      <p className="muted">{TASK_EXPLANATION}</p>
+      {problem && (
+        <p role="alert" className="notice notice-bad">
+          {problem}
+        </p>
+      )}
+      <div className="actions left">
+        <button
+          type="button"
+          className="primary"
+          disabled={install.isPending}
+          onClick={() => install.mutate(undefined)}
+        >
+          Cài tác vụ
+        </button>
+        <button type="button" onClick={onSkip}>
+          Bỏ qua
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function Setup() {
   const setup = useSetup();
   const [, go] = useRoute();
   const data = setup.data;
+  const [skipped, setSkipped] = useState(false);
+  // Null means this system has no Windows task: the step is not shown.
+  const hasTask = data?.task !== null && data?.task !== undefined;
   const done = {
     browser: data?.browser ?? false,
     session: data?.session ?? false,
@@ -265,7 +296,7 @@ export function Setup() {
           </button>
         </div>
       </div>
-      <p className="muted">Bốn bước, làm lần lượt. Mỗi bước xong mới mở bước sau.</p>
+      <p className="muted">{hasTask ? "Năm" : "Bốn"} bước, làm lần lượt. Mỗi bước xong mới mở bước sau.</p>
       {setup.isError && (
         <p role="alert" className="notice notice-bad">
           Không đọc được tiến trình thiết lập.
@@ -284,6 +315,17 @@ export function Setup() {
         <Step id="run" title="4. Chạy thử" state={state("run")}>
           <TrialStep />
         </Step>
+        {hasTask && (
+          <Step id="task" title="5. Chạy ngầm" state={data?.task ? "done" : "open"}>
+            {skipped ? (
+              <p className="muted">
+                Đã bỏ qua. Có thể cài sau ở màn hình Hệ thống.
+              </p>
+            ) : (
+              <TaskStep onSkip={() => setSkipped(true)} />
+            )}
+          </Step>
+        )}
       </ol>
     </section>
   );

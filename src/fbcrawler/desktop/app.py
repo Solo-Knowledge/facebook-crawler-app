@@ -25,7 +25,7 @@ from fbcrawler.desktop.shell import Shell
 
 log = logging.getLogger(__name__)
 
-CLOSE_QUESTION = "Đang crawl. Đóng app sẽ dừng lượt đang chạy; bài đã đọc vẫn được giữ. Đóng app?"
+CLOSE_QUESTION = "Đang đăng nhập hoặc kiểm tra session. Đóng app sẽ hủy thao tác này. Đóng app?"
 IN_BROWSER = "App đang chạy trong trình duyệt. Bấm OK để tắt app."
 NO_WEBVIEW = (
     "Máy chưa có Microsoft Edge WebView2 Runtime nên app không mở được cửa sổ riêng. "
@@ -200,6 +200,11 @@ def _in_browser(shell: Shell, url: str, may_close: Callable[[], bool]) -> None:
 
 
 def main() -> int:
+    if "--worker" in sys.argv[1:]:
+        # The packaged program is also the worker: no window and no `app.lock` on any platform.
+        from fbcrawler.worker.main import run as run_worker
+
+        return run_worker([arg for arg in sys.argv[1:] if arg != "--worker"])
     if sys.platform == "win32":  # mypy checks this branch only with --platform win32
         from fbcrawler.desktop.windows import WindowsShell
 

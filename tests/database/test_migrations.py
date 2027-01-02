@@ -1,4 +1,4 @@
-"""Upgrading a version 1 SQLite file to the current schema."""
+"""Upgrading a version 1 or 2 SQLite file to the current schema."""
 
 from __future__ import annotations
 
@@ -15,7 +15,9 @@ from fbcrawler.core.adapters.database.engine import (
     open_database,
 )
 
-SCHEMA_V1 = Path(__file__).parents[1] / "fixtures" / "database" / "schema_v1.sql"
+FIXTURES = Path(__file__).parents[1] / "fixtures" / "database"
+SCHEMA_V1 = FIXTURES / "schema_v1.sql"
+SCHEMA_V2 = FIXTURES / "schema_v2.sql"
 
 ROWS = """
 INSERT INTO groups VALUES ('g1', 'ext-1', 'Nhóm thử', 'https://example.invalid/g',
@@ -46,9 +48,10 @@ INSERT INTO worker_profiles (id, worker_id, account_id, local_profile_key, sessi
 """
 
 
-def build_v1(path: Path) -> None:
+def build_old(path: Path, version: int = 1) -> None:
     raw = sqlite3.connect(path)
-    raw.executescript(SCHEMA_V1.read_text(encoding="utf-8"))
+    schema = SCHEMA_V1 if version == 1 else SCHEMA_V2
+    raw.executescript(schema.read_text(encoding="utf-8"))
     raw.executescript(ROWS)
     raw.commit()
     raw.close()
@@ -97,27 +100,39 @@ def shape(path: Path) -> dict[str, tuple[set[tuple[object, ...]], set[str]]]:
 @pytest.fixture
 def v1_file(tmp_path: Path) -> Path:
     path = tmp_path / "data.db"
-    build_v1(path)
+    build_old(path, 1)
     return path
 
 
-def test_upgrade_keeps_every_row_and_makes_a_backup(v1_file: Path) -> None:
-    before = row_counts(v1_file)
-    open_database(f"sqlite:///{v1_file}")
-    assert user_version(v1_file) == SCHEMA_VERSION == 2
-    after = row_counts(v1_file)
+@pytest.fixture(params=[1, 2], ids=["v1", "v2"])
+def old_version(request: pytest.FixtureRequest) -> int:
+    return int(request.param)
+
+
+@pytest.fixture
+def old_file(tmp_path: Path, old_version: int) -> Path:
+    path = tmp_path / "data.db"
+    build_old(path, old_version)
+    return path
+
+
+def test_upgrade_keeps_every_row_and_makes_a_backup(old_file: Path, old_version: int) -> None:
+    before = row_counts(old_file)
+    open_database(f"sqlite:///{old_file}")
+    assert user_version(old_file) == SCHEMA_VERSION == 3
+    after = row_counts(old_file)
     assert {t: after[t] for t in before} == before
-    backups = list(v1_file.parent.glob("*.v1-*.bak"))
-    assert len(backups) == 1 and user_version(backups[0]) == 1
+    backups = list(old_file.parent.glob(f"*.v{old_version}-*.bak"))
+    assert len(backups) == 1 and user_version(backups[0]) == old_version
     assert row_counts(backups[0]) == before
 
 
-def test_upgraded_schema_equals_a_new_one(v1_file: Path, tmp_path: Path) -> None:
+def test_upgraded_schema_equals_a_new_one(old_file: Path, tmp_path: Path) -> None:
     fresh = tmp_path / "new" / "fresh.db"
     fresh.parent.mkdir()
     open_database(f"sqlite:///{fresh}")
-    open_database(f"sqlite:///{v1_file}")
-    assert shape(v1_file) == shape(fresh)
+    open_database(f"sqlite:///{old_file}")
+    assert shape(old_file) == shape(fresh)
 
 
 def test_failed_upgrade_leaves_the_file_as_it_was(
@@ -163,8 +178,8 @@ def test_backup_that_cannot_be_written_stops_the_upgrade(
     assert [p.name for p in v1_file.parent.iterdir() if ".bak" in p.name] == []
 
 
-def test_rows_only_in_the_wal_are_in_the_backup(v1_file: Path) -> None:
-    holder = sqlite3.connect(v1_file)
+def test_rows_only_in_the_wal_are_in_the_backup(old_file: Path) -> None:
+    holder = sqlite3.connect(old_file)
     holder.execute("PRAGMA journal_mode=WAL")
     holder.execute("PRAGMA wal_autocheckpoint=0")
     holder.execute(
@@ -173,12 +188,12 @@ def test_rows_only_in_the_wal_are_in_the_backup(v1_file: Path) -> None:
     )
     holder.commit()
     try:
-        open_database(f"sqlite:///{v1_file}")
+        open_database(f"sqlite:///{old_file}")
     finally:
         holder.close()
-    (backup,) = v1_file.parent.glob("*.v1-*.bak")
+    (backup,) = old_file.parent.glob("*.v?-*.bak")
     assert row_counts(backup)["groups"] == 2
-    assert row_counts(v1_file)["groups"] == 2
+    assert row_counts(old_file)["groups"] == 2
 
 
 def test_newer_file_is_refused_untouched_and_without_backup(tmp_path: Path) -> None:

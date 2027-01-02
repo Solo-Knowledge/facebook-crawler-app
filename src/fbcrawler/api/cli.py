@@ -32,9 +32,11 @@ from fbcrawler.core.adapters.database.engine import (
     UnsupportedDatabaseError,
     UpgradeError,
 )
+from fbcrawler.core.adapters.database.location import needs_quiet
+from fbcrawler.core.adapters.worker_process import WorkerBusyError, clear_leave, without_worker
 from fbcrawler.core.config.logs import start_logging, stop_logging
 from fbcrawler.core.config.paths import Paths
-from fbcrawler.core.config.settings import SettingsError
+from fbcrawler.core.config.settings import SettingsError, SettingsStore
 
 
 class AppRunningError(Exception):
@@ -119,6 +121,14 @@ def check_data_folder(data: Path, root: Path | None) -> None:
         )
 
 
+def _build(paths: Paths) -> Services:
+    """Build the services; an upgrade or a move waits for the worker to leave."""
+    if needs_quiet(SettingsStore(paths).load()):
+        with without_worker(paths):
+            return build_services(paths)
+    return build_services(paths)
+
+
 def open_app(
     paths: Paths, root: Path | None, ready_web: Path | None = None
 ) -> tuple[Services, Path]:
@@ -135,8 +145,10 @@ def open_app(
             raise WebBuildError("Chưa dựng được giao diện: hãy chạy app từ mã nguồn của dự án")
         else:
             web_dir = ensure_web_built(root)
-        services = build_services(paths)
+        clear_leave(paths)  # a request left by an app that died
+        services = _build(paths)
     except (
+        WorkerBusyError,
         WebBuildError,
         SettingsError,
         DatabaseOpenError,

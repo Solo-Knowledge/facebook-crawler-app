@@ -11,8 +11,9 @@ from pathlib import Path
 from fbcrawler.core.config.redaction import RedactionFilter
 
 LOG_FILE = "app.log"
+WORKER_LOG = "worker.log"
 # The numbered names (app.log.1) were left behind by the trial build.
-_ROTATED = re.compile(r"^app\.log\.(\d{4}-\d{2}-\d{2}|\d+)$")
+_ROTATED = re.compile(r"^(?:app|worker)\.log\.(\d{4}-\d{2}-\d{2}|\d+)$")
 _LOGGERS = ("fbcrawler", "uvicorn")
 
 
@@ -36,22 +37,22 @@ def prune_logs(folder: Path, days: int, now: datetime) -> int:
     return removed
 
 
-def start_logging(folder: Path, days: int) -> logging.Handler:
+def start_logging(folder: Path, days: int, name: str = LOG_FILE) -> logging.Handler:
     folder.mkdir(parents=True, exist_ok=True)
     prune_logs(folder, days, datetime.now().astimezone())
     handler = logging.handlers.TimedRotatingFileHandler(
-        folder / LOG_FILE, when="midnight", backupCount=days, encoding="utf-8"
+        folder / name, when="midnight", backupCount=days, encoding="utf-8"
     )
     handler.addFilter(RedactionFilter())
     handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
-    for name in _LOGGERS:
-        logger = logging.getLogger(name)
+    for logger_name in _LOGGERS:
+        logger = logging.getLogger(logger_name)
         logger.addHandler(handler)
         logger.setLevel(logging.INFO)
     return handler
 
 
 def stop_logging(handler: logging.Handler) -> None:
-    for name in _LOGGERS:
-        logging.getLogger(name).removeHandler(handler)
+    for logger_name in _LOGGERS:
+        logging.getLogger(logger_name).removeHandler(handler)
     handler.close()

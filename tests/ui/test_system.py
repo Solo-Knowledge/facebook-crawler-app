@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -9,6 +10,8 @@ from playwright.async_api import expect
 
 from fbcrawler.api.routes import system
 from fbcrawler.core.adapters.database.engine import open_database
+from fbcrawler.core.adapters.windows_task import TaskState
+from tests.support.task import FakeTask
 from tests.ui.conftest import LiveApp
 
 SERVER_LINE = "Kết nối SQL Server, PostgreSQL và MinIO: dành cho bản chạy trên server."
@@ -90,3 +93,54 @@ async def test_a_folder_that_holds_data_asks_before_using_it(
         page.get_by_role("status").filter(has_text="Hãy đóng app rồi mở lại")
     ).to_be_visible()
     assert live.services.settings.load().next_database_exists is True
+
+
+async def test_the_windows_task_is_installed_removed_and_refused_on_the_system_screen(
+    app_page: LiveApp,
+) -> None:
+    live, page = app_page, app_page.page
+    task = FakeTask()
+    live.services.task = task
+    await open_system(live)
+    panel = page.get_by_label("Tác vụ Windows")
+    await expect(panel).to_contain_text("Chưa cài")
+    await expect(panel).to_contain_text(
+        "Windows gọi phần chạy ngầm mỗi 5 phút khi bạn đang đăng nhập, kể cả lúc khóa màn hình. "
+        "Không cần mật khẩu Windows."
+    )
+    assert await panel.locator("input").count() == 0
+    task.refusal = "Windows không cho tạo tác vụ (mã 0x80070005). Máy do công ty quản lý có thể chặn việc này."
+    await panel.get_by_role("button", name="Cài tác vụ").click()
+    await expect(panel.get_by_role("alert")).to_contain_text("0x80070005")
+    await expect(panel).to_contain_text("Chưa cài")
+    task.refusal = None
+    await panel.get_by_role("button", name="Cài tác vụ").click()
+    await expect(panel).to_contain_text("Đang hoạt động")
+    await expect(panel).to_contain_text("Windows chưa gọi lần nào")
+    await live.services.work.seen(datetime.now(UTC), by_task=True)
+    await page.reload()
+    await expect(panel).to_contain_text("Lần gọi gần nhất:")
+    task.current = TaskState.WRONG_PROGRAM
+    await page.reload()
+    await expect(panel).to_contain_text("Trỏ tới thư mục app cũ; hãy cài lại")
+    await panel.get_by_role("button", name="Cài lại tác vụ").click()
+    await expect(panel).to_contain_text("Đang hoạt động")
+    await panel.get_by_role("button", name="Gỡ tác vụ").click()
+    await expect(panel).to_contain_text("Chưa cài")
+    task.current = TaskState.DISABLED
+    await page.reload()
+    await expect(panel).to_contain_text("Đang bị tắt")
+    task.current = TaskState.UNKNOWN
+    await page.reload()
+    await expect(panel).to_contain_text("Không đọc được tình trạng")
+    assert live.errors == [] or all("409" in e for e in live.errors)
+
+
+async def test_off_windows_the_panel_says_so_and_has_no_buttons(app_page: LiveApp) -> None:
+    live, page = app_page, app_page.page
+    await open_system(live)
+    panel = page.get_by_label("Tác vụ Windows")
+    await expect(panel).to_contain_text(
+        "Chỉ có trên Windows. Trên máy này “Chạy ngay” vẫn chạy ngầm được."
+    )
+    assert await panel.get_by_role("button").count() == 0

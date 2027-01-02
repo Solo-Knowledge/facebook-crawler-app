@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 from typing import Any, cast
 from uuid import UUID, uuid4
 
-from sqlalchemy import CursorResult, func, literal_column, select, update
+from sqlalchemy import CursorResult, delete, func, literal_column, select, update
 from sqlalchemy.orm import Session
 
 from fbcrawler.core.adapters.database.engine import SessionFactory
@@ -76,9 +76,13 @@ class RunRepository:
     async def finish(self, run_id: UUID) -> None:
         await transact(self._factory, lambda s: _finish(s, run_id), write=True)
 
-    async def interrupt_unfinished(self) -> int:
-        """Close what a crash or shutdown left open; return how many runs that was."""
-        return await transact(self._factory, _interrupt, write=True)
+    async def check_hold(self) -> None:
+        """Run the active write guard, if any, without writing anything."""
+        await transact(self._factory, lambda _s: None, write=True)
+
+    async def discard(self, run_id: UUID) -> None:
+        """Delete a run and its steps."""
+        await transact(self._factory, lambda s: _discard(s, run_id), write=True)
 
     async def list(self, limit: int = 100) -> list[RunView]:
         return await transact(self._factory, lambda s: _views(s, None, limit), write=False)
@@ -192,21 +196,43 @@ def _finish(session: Session, run_id: UUID) -> None:
     run.finished_at = datetime.now(UTC)
 
 
-def _interrupt(session: Session) -> int:
-    now = datetime.now(UTC)
+def close_open_runs(
+    session: Session, target_ids: Collection[UUID] | None, reason: str, now: datetime
+) -> int:
+    """Close the open runs of `target_ids` (None = every group) as interrupted.
+
+    Return how many runs that was. Steps still open get the same result and `reason`.
+    """
+    open_runs = select(CrawlRun.id).where(CrawlRun.finished_at.is_(None))
+    if target_ids is not None:
+        if not target_ids:
+            return 0
+        wanted = [str(t) for t in target_ids]
+        open_runs = open_runs.where(
+            CrawlRun.summary["target_id"].as_string().in_(wanted)
+            | CrawlRun.id.in_(
+                select(CrawlAttempt.run_id).where(CrawlAttempt.target_id.in_(list(target_ids)))
+            )
+        )
+    ids = list(session.scalars(open_runs))
+    if not ids:
+        return 0
     session.execute(
         update(CrawlAttempt)
-        .where(CrawlAttempt.finished_at.is_(None))
-        .values(
-            runtime_status=RunResult.INTERRUPTED.value, error_code="APP_CLOSED", finished_at=now
-        )
+        .where(CrawlAttempt.run_id.in_(ids), CrawlAttempt.finished_at.is_(None))
+        .values(runtime_status=RunResult.INTERRUPTED.value, error_code=reason, finished_at=now)
     )
     runs = session.execute(
         update(CrawlRun)
-        .where(CrawlRun.finished_at.is_(None))
+        .where(CrawlRun.id.in_(ids))
         .values(runtime_status=RunResult.INTERRUPTED.value, finished_at=now)
     )
     return int(cast("CursorResult[Any]", runs).rowcount)
+
+
+def _discard(session: Session, run_id: UUID) -> None:
+    session.execute(delete(CrawlAttempt).where(CrawlAttempt.run_id == run_id))
+    session.execute(delete(CrawlRun).where(CrawlRun.id == run_id))
 
 
 def _result_of(status: str) -> RunResult | None:

@@ -9,8 +9,8 @@ from tests.ui.conftest import LiveApp
 OPENERS = {"schedule", "backfill"}
 SAMPLES = ("upcoming", "failed-files")
 EXPECTED = {
-    "schedule", "upcoming", "failed-files", "backfill", "windows-task",
-    "worker-limits", "worker",
+    "schedule", "upcoming", "failed-files", "backfill",
+    "worker-limits",
 }  # fmt: skip
 SAMPLE_TEXT = "Dữ liệu mẫu, không phải kết quả thật"
 
@@ -96,12 +96,10 @@ async def test_no_sample_values_on_live_screens(app_page: LiveApp) -> None:
         assert SAMPLE_TEXT not in text
 
 
-async def test_worker_state_is_not_claimed(app_page: LiveApp) -> None:
+async def test_worker_menu_is_real_and_not_marked_pending(app_page: LiveApp) -> None:
     nav = app_page.page.get_by_role("navigation", name="Menu chính")
-    await expect(nav).to_contain_text("Chưa triển khai")
-    text = (await nav.inner_text()).lower()
-    for claim in ("đang bật", "đang chạy", "hoạt động"):
-        assert claim not in text
+    await expect(nav).to_contain_text("Chạy ngầm: đang nghỉ")
+    await expect(nav).not_to_contain_text("Chưa triển khai")
 
 
 async def test_overview_and_reports_are_screens_of_their_own(app_page: LiveApp) -> None:

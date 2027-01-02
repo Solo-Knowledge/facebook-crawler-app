@@ -9,8 +9,12 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import sys
+import time
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
+from typing import Protocol
 
 import httpx
 from playwright.async_api import async_playwright
@@ -20,11 +24,16 @@ from fbcrawler.api.security import new_token
 from fbcrawler.api.server import AppServer, ServerStartError
 from fbcrawler.api.services import Services, build_services
 from fbcrawler.core.adapters.browser.installed import try_browser
+from fbcrawler.core.adapters.windows_task import Task, TaskState, WindowsTask
+from fbcrawler.core.adapters.worker_process import WorkerStarter, WorkerStartError, worker_running
 from fbcrawler.core.config.paths import Paths
 
 PASS = "Đạt: "
 FAIL = "Lỗi: "
+SKIP = "Không kiểm được: "  # does not fail the report
 HTTP_TIMEOUT = 30.0
+WAIT_SECONDS = 60.0
+WAKE_SECONDS = 60.0
 
 
 class _Report:
@@ -37,6 +46,9 @@ class _Report:
     def failed(self, text: str, failure: BaseException | None = None) -> None:
         kind = f" ({type(failure).__name__})" if failure is not None else ""
         self.lines.append(FAIL + text + kind)
+
+    def skipped(self, text: str) -> None:
+        self.lines.append(SKIP + text)
 
     @property
     def ok(self) -> bool:
@@ -96,12 +108,83 @@ def _serve_checks(
             server.stop()
 
 
+class SelfTestTask(Task, Protocol):
+    def run_now(self) -> bool: ...
+
+
+def _wait(until: Callable[[], bool], seconds: float) -> bool:
+    deadline = time.monotonic() + seconds
+    while True:
+        if until():
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.5)
+
+
+def _worker_check(services: Services, starter: WorkerStarter, report: _Report) -> None:
+    label = "Tiến trình ngầm chạy và tự thoát"
+    try:
+        starter.ensure()
+    except WorkerStartError as failure:
+        report.failed(label, failure)
+        return
+
+    def left() -> bool:
+        snapshot = asyncio.run(services.work.snapshot(datetime.now(UTC)))
+        return snapshot.last_seen_at is not None and not worker_running(services.paths)
+
+    try:
+        done = _wait(left, WAIT_SECONDS)
+    except Exception as failure:  # noqa: BLE001 - the kind goes to the report
+        report.failed(label, failure)
+        return
+    if done:
+        report.passed(label)
+    else:
+        report.failed(label + ": quá 60 giây")
+
+
+def _task_check(services: Services, task: SelfTestTask, report: _Report) -> None:
+    label = "Tác vụ Windows cài, đọc và gỡ được"
+    try:
+        try:
+            task.install()
+            if task.state() is not TaskState.ACTIVE:
+                report.failed(label + ": đọc lại không thấy tác vụ")
+                return
+            if not task.run_now():
+                report.failed(label + ": Windows không cho chạy tác vụ")
+                return
+
+            def waked() -> bool:
+                snapshot = asyncio.run(services.work.snapshot(datetime.now(UTC)))
+                return snapshot.last_task_wake_at is not None
+
+            woke = _wait(waked, WAKE_SECONDS)
+        finally:
+            task.remove()
+        if task.state() is not TaskState.NOT_INSTALLED:
+            report.failed(label + ": gỡ rồi vẫn còn tác vụ")
+            return
+    except Exception as failure:  # noqa: BLE001 - the kind goes to the report
+        report.failed(label, failure)
+        with contextlib.suppress(Exception):
+            task.remove()
+        return
+    report.passed(label)
+    if not woke:
+        report.skipped("Windows chưa gọi tác vụ trong 60 giây")
+
+
 def run_selftest(
     report_file: Path,
     paths: Paths,
     web_dir: Path,
     browser: str | None,
     window: Callable[[str], None] | None = None,
+    starter: WorkerStarter | None = None,
+    task: SelfTestTask | None = None,
 ) -> int:
     """Run every check, write the report and return 0 when all passed, otherwise 1.
 
@@ -117,6 +200,11 @@ def run_selftest(
         report.failed("Không mở được cơ sở dữ liệu", failure)
     if services is not None:
         _serve_checks(services, web_dir, window, report)
+        _worker_check(services, starter or services.starter, report)
+        if task is None and sys.platform == "win32" and isinstance(services.task, WindowsTask):
+            task = services.task
+        if task is not None:
+            _task_check(services, task, report)
     try:
         asyncio.run(_driver_check())
         report.passed("Chạy và dừng được driver Playwright")

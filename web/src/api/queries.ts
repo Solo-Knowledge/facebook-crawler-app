@@ -10,6 +10,7 @@ export type Queue = Schemas["QueueOut"];
 export type Operation = Schemas["Operation"];
 export type SystemInfo = Schemas["SystemOut"];
 export type DiskInfo = Schemas["DiskOut"];
+export type TaskInfo = Schemas["TaskOut"];
 export type Report = Schemas["ReportOut"];
 export type Overview = Schemas["OverviewOut"];
 export type ReportOptions = Schemas["ReportOptionsOut"];
@@ -78,6 +79,8 @@ export const useSystem = () =>
   useQuery({ queryKey: ["system"], queryFn: () => api.get<SystemInfo>("/system") });
 export const useDisk = () =>
   useQuery({ queryKey: ["disk"], queryFn: () => api.get<DiskInfo>("/system/disk") });
+export const useTask = () =>
+  useQuery({ queryKey: ["task"], queryFn: () => api.get<TaskInfo>("/system/task") });
 export const useBrowsers = () =>
   useQuery({ queryKey: ["browsers"], queryFn: () => api.get<Schemas["BrowsersOut"]>("/browsers") });
 

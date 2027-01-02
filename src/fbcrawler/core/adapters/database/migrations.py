@@ -29,4 +29,32 @@ def _v1_to_v2(connection: sqlite3.Connection) -> None:
     connection.execute("CREATE INDEX ix_posts_first_seen_at ON posts (first_seen_at)")
 
 
-MIGRATIONS: dict[int, Callable[[sqlite3.Connection], None]] = {1: _v1_to_v2}
+def _v2_to_v3(connection: sqlite3.Connection) -> None:
+    connection.execute(
+        "CREATE TABLE target_work ("
+        "target_id CHAR(32) NOT NULL, "
+        "requested_at DATETIME, "
+        "stop_requested BOOLEAN DEFAULT 0 NOT NULL, "
+        "holder CHAR(32), "
+        "hold_until DATETIME, "
+        "started_at DATETIME, "
+        "run_id CHAR(32), "
+        "progress JSON, "
+        "interrupted_count INTEGER DEFAULT 0 NOT NULL, "
+        "skipped BOOLEAN DEFAULT 0 NOT NULL, "
+        "PRIMARY KEY (target_id), "
+        "FOREIGN KEY(target_id) REFERENCES crawl_targets (id) ON DELETE CASCADE)"
+    )
+    connection.execute(
+        "CREATE TABLE worker_state ("
+        "id INTEGER NOT NULL, "
+        "paused BOOLEAN DEFAULT 0 NOT NULL, "
+        "last_seen_at DATETIME, "
+        "last_task_wake_at DATETIME, "
+        "problem_code VARCHAR(50), "
+        "problem_text VARCHAR(500), "
+        "PRIMARY KEY (id))"
+    )
+
+
+MIGRATIONS: dict[int, Callable[[sqlite3.Connection], None]] = {1: _v1_to_v2, 2: _v2_to_v3}

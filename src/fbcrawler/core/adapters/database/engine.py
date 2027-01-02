@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from fbcrawler.core.adapters.database import migrations
 from fbcrawler.core.adapters.database.models import AppMetadata, Base
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 BUSY_TIMEOUT_MS = 5000
 SQLITE_DRIVERS = frozenset({"sqlite", "sqlite+pysqlite"})
 
@@ -94,6 +94,24 @@ def open_database(url: str) -> SessionFactory:
             raise
         raise DatabaseOpenError(path, type(error.orig).__name__) from None
     return sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+
+
+def open_current(url: str) -> SessionFactory:
+    """Open an existing SQLite file that already has this version; change nothing.
+
+    Raises SchemaMismatchError (another version), DatabaseOpenError (missing or unreadable) or
+    UnsupportedDatabaseError. Used by the worker: only the app upgrades or creates a file.
+    """
+    parsed = _parse(url)
+    if not parsed.database or parsed.database == ":memory:":
+        raise DatabaseOpenError(Path(parsed.database or ""), "không phải một file")
+    path = Path(parsed.database)
+    if not path.is_file():
+        raise DatabaseOpenError(path, "không có file")
+    found = check_version(path)
+    if found != SCHEMA_VERSION:
+        raise SchemaMismatchError(path, found)
+    return sessionmaker(bind=_create_engine(parsed), autoflush=False, expire_on_commit=False)
 
 
 def _parse(url: str) -> URL:

@@ -247,6 +247,75 @@ async def test_hung_close_kills_only_that_profile_while_another_is_open(
     await runtime.close(healthy_ref)
 
 
+async def test_hung_close_does_not_block_opening_another(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runtime = BrowserRuntime(Paths.create(tmp_path), close_timeout=60)
+    one = await runtime.open(make_profile("one"))
+    release = asyncio.Event()
+    closing_started = asyncio.Event()
+    context = runtime.get_context(one)
+    real_close = context.close
+
+    async def hang() -> None:
+        closing_started.set()
+        await release.wait()
+        await real_close()
+
+    monkeypatch.setattr(context, "close", hang)
+    closing = asyncio.create_task(runtime.close(one))
+    try:
+        await asyncio.wait_for(closing_started.wait(), 30)
+        two = await asyncio.wait_for(runtime.open(make_profile("two")), 30)
+        await asyncio.wait_for(runtime.close(two), 30)
+        assert not closing.done()
+    finally:
+        release.set()
+        await closing
+
+
+async def test_hung_launch_does_not_block_closing_another(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runtime = BrowserRuntime(Paths.create(tmp_path), close_timeout=60)
+    two = await runtime.open(make_profile("two"))
+    release = asyncio.Event()
+    started = asyncio.Event()
+
+    async def launch(self: BrowserType, **kwargs: Any) -> Any:
+        started.set()
+        await release.wait()
+        return await real_launch(self, **kwargs)
+
+    monkeypatch.setattr(BrowserType, "launch_persistent_context", launch)
+    opening = asyncio.create_task(runtime.open(make_profile("one")))
+    try:
+        await asyncio.wait_for(started.wait(), 30)
+        await asyncio.wait_for(runtime.close(two), 30)
+        assert not opening.done()
+    finally:
+        release.set()
+        monkeypatch.undo()
+        await runtime.close(await opening)
+
+
+async def test_open_while_the_last_browser_closes_gets_a_working_driver(
+    runtime: BrowserRuntime, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    drivers = record_drivers(monkeypatch)
+    one = await runtime.open(make_profile("one"))
+    for _ in range(10):
+        two = make_profile("two")
+        _, ref = await asyncio.gather(runtime.close(one), runtime.open(two))
+        page = await runtime.get_context(ref).new_page()
+        assert await page.evaluate("1 + 1") == 2
+        assert drivers.count("start") - drivers.count("stop") == 1
+        await runtime.close(ref)
+        one = await runtime.open(make_profile("one"))
+    await runtime.close(one)
+    assert drivers.count("start") == drivers.count("stop")
+
+
 def test_unknown_ref_is_a_clear_error(tmp_path: Path) -> None:
     ref = BrowserRef(id=uuid4())
     with pytest.raises(LookupError, match=str(ref.id)):

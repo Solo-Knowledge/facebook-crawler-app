@@ -24,7 +24,7 @@ export function Reports() {
   const invalidate = useInvalidate();
 
   // A crawl that starts, ends or moves on changes the figures: ask again.
-  const state = `${queue.data?.current?.run_id ?? queue.data?.current?.target_id ?? ""}/${queue.data?.waiting.length ?? 0}`;
+  const state = `${queue.data?.running.map((r) => r.run_id ?? r.target_id).join(",") ?? ""}/${queue.data?.waiting.length ?? 0}`;
   useEffect(() => {
     if (queue.data) void invalidate("report", "report-options");
   }, [state]);

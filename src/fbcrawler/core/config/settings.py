@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import os
+import time
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 
 from fbcrawler.core.config.paths import Paths
@@ -41,14 +43,30 @@ class AppSettings:
     tested_browser: str | None = None  # the path that last opened in the browser test
     next_database: str | None = None  # the file to move the data to at the next start
     next_database_exists: bool = False  # use the file already there instead of copying
+    max_browsers: int = 2  # browsers open at once
 
     def __post_init__(self) -> None:
         if not 1 <= self.log_days <= 3650:
             raise ValueError("log_days phải từ 1 đến 3650")
+        if not 1 <= self.max_browsers <= 10:
+            raise ValueError("max_browsers phải từ 1 đến 10")
 
 
 def _is_int(value: object) -> bool:
     return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _retrying[T](action: Callable[[], T]) -> T:
+    """Run `action`, trying a `PermissionError` 10 times, 50 ms apart.
+
+    On Windows a file another process is reading cannot be replaced.
+    """
+    for _ in range(9):
+        try:
+            return action()
+        except PermissionError:
+            time.sleep(0.05)
+    return action()
 
 
 class SettingsStore:
@@ -66,7 +84,7 @@ class SettingsStore:
             return self.default()
         damaged = SettingsError(f"File cấu hình {self._file} bị hỏng; hãy sửa hoặc xóa file này.")
         try:
-            raw = json.loads(self._file.read_text(encoding="utf-8"))
+            raw = json.loads(_retrying(lambda: self._file.read_text(encoding="utf-8")))
             if not isinstance(raw, dict):
                 raise damaged
             default = self.default()
@@ -78,6 +96,7 @@ class SettingsStore:
             tested = raw.get("tested_browser")
             following = raw.get("next_database")
             exists = raw.get("next_database_exists", False)
+            browsers = raw.get("max_browsers", 2)
             if (
                 not isinstance(url, str)
                 or not (browser is None or isinstance(browser, str))
@@ -87,11 +106,20 @@ class SettingsStore:
                 or not isinstance(headed, bool)
                 or not isinstance(limits, dict)
                 or not _is_int(log_days)
+                or not _is_int(browsers)
                 or not all(_is_int(v) for v in limits.values())
             ):
                 raise damaged
             return AppSettings(
-                url, browser, headed, CrawlLimits(**limits), log_days, tested, following, exists
+                url,
+                browser,
+                headed,
+                CrawlLimits(**limits),
+                log_days,
+                tested,
+                following,
+                exists,
+                browsers,
             )
         except SettingsError:
             raise
@@ -105,6 +133,6 @@ class SettingsStore:
         temp = self._file.with_suffix(".tmp")
         try:
             temp.write_text(data, encoding="utf-8")
-            os.replace(temp, self._file)
+            _retrying(lambda: os.replace(temp, self._file))
         finally:
             temp.unlink(missing_ok=True)

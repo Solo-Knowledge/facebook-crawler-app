@@ -14,7 +14,7 @@ import pytest
 
 from fbcrawler.core.adapters import disk
 from fbcrawler.core.adapters.disk import used_bytes
-from fbcrawler.core.config.logs import prune_logs, start_logging, stop_logging
+from fbcrawler.core.config.logs import WORKER_LOG, prune_logs, start_logging, stop_logging
 from fbcrawler.core.config.paths import Paths
 from fbcrawler.core.config.redaction import RedactionFilter
 from fbcrawler.core.config.settings import AppSettings, SettingsError, SettingsStore
@@ -153,3 +153,19 @@ def test_log_days_round_trips_and_is_limited(tmp_path: Path) -> None:
             store.load()
     with pytest.raises(ValueError, match="log_days"):
         AppSettings(database_url="x", log_days=0)
+
+
+def test_worker_logs_are_pruned_and_use_their_own_file(tmp_path: Path) -> None:
+    aged(tmp_path / "worker.log.2026-01-01", 100)
+    aged(tmp_path / "worker.log.2026-12-28", 1)
+    aged(tmp_path / "other.log.2026-01-01", 100)
+    assert prune_logs(tmp_path, 30, NOW) == 1
+    assert not (tmp_path / "worker.log.2026-01-01").exists()
+    assert (tmp_path / "worker.log.2026-12-28").exists()
+    assert (tmp_path / "other.log.2026-01-01").exists()
+    handler = start_logging(tmp_path / "logs", 30, WORKER_LOG)
+    try:
+        assert isinstance(handler, logging.handlers.TimedRotatingFileHandler)
+        assert Path(handler.baseFilename).name == "worker.log"
+    finally:
+        stop_logging(handler)

@@ -4,14 +4,14 @@ Dành cho chủ dự án. Bản này là `FacebookCrawler.exe` chạy trên Wind
 
 > **Nên dùng tài khoản Facebook phụ.** Facebook có thể yêu cầu xác minh (checkpoint) hoặc khóa tài khoản đọc nhiều. App không tự vượt checkpoint: nó dừng và chờ bạn xử lý. Đừng thử bằng tài khoản chính.
 
-> **Đóng app là dừng crawl.** Hiện chưa có worker chạy ngầm và chưa có gì chạy theo lịch. Lượt crawl chỉ chạy khi app đang mở và bạn bấm chạy. Đóng cửa sổ khi đang crawl thì app hỏi lại; chọn đồng ý sẽ dừng lượt đó (bài đã đọc vẫn được giữ).
+> **Đóng app không dừng crawl.** Lượt crawl do một tiến trình chạy ngầm (`FacebookCrawler.exe --worker`, không có cửa sổ) làm, nên đóng cửa sổ app thì lượt đang chạy vẫn chạy tiếp và app mở lại sẽ thấy kết quả. Muốn dừng thì bấm **Dừng** hoặc **Tạm dừng tất cả** trước. Chưa có gì chạy theo lịch: lượt chỉ chạy khi bạn bấm chạy, hoặc khi tác vụ Windows gọi chạy ngầm để làm tiếp phần còn dở. Nhật ký của tiến trình chạy ngầm nằm ở `logs\worker.log`.
 
 ## 1. Tải và giải nén
 
 1. Mở trang GitHub của dự án, tab **Actions**, chọn workflow **App**, mở một lần chạy gần nhất có dấu tích xanh. Nếu chưa có lần chạy nào xanh (workflow chưa chạy trên Windows), đừng dùng bản tải về.
 2. Ở cuối trang, mục **Artifacts**, tải `FacebookCrawler-windows`. Tệp chỉ được giữ vài ngày; hết hạn thì nhờ người làm dự án chạy lại workflow (**Run workflow**).
-3. Giải nén **cả thư mục** vào một chỗ cố định trên ổ máy, ví dụ `C:\FacebookCrawler`. Đừng chạy thẳng từ bên trong tệp nén, và đừng đặt trong thư mục tải về hay thư mục đồng bộ (OneDrive). Đừng tách riêng `FacebookCrawler.exe`: nó cần các tệp đi kèm trong cùng thư mục (khoảng vài trăm MB).
-4. Dữ liệu của app không nằm trong thư mục này (xem mục 6).
+3. Giải nén vào một chỗ cố định trên ổ máy, ví dụ ổ `C:\`. Tệp nén chứa sẵn một thư mục `FacebookCrawler` (thành `C:\FacebookCrawler`); giữ nguyên **cả thư mục**. Đừng chạy thẳng từ bên trong tệp nén, và đừng đặt trong thư mục tải về hay thư mục đồng bộ (OneDrive). Đừng tách riêng `FacebookCrawler.exe`: nó cần các tệp đi kèm trong cùng thư mục (khoảng vài trăm MB).
+4. Dữ liệu của app không nằm trong thư mục này (xem mục 7).
 
 Muốn chạy từ mã nguồn thay cho `.exe` (Windows, WSL, Linux) thì xem README.
 
@@ -32,7 +32,7 @@ App dẫn qua bốn bước; mỗi bước chỉ xong khi kiểm tra thật thà
 
 ## 4. Sáu bước đối chiếu với Facebook thật
 
-Làm lần lượt và điền kết quả vào bảng. Ghi rõ chỗ sai (bài nào, thiếu gì), không ghi nội dung bài. Bước 1 đến 5 phải đạt trước khi làm chặng 2 (chạy ngầm).
+Làm lần lượt và điền kết quả vào bảng. Ghi rõ chỗ sai (bài nào, thiếu gì), không ghi nội dung bài. Bước 1 đến 5 phải đạt trước khi hợp nhất phần chạy ngầm (mục 5).
 
 | # | Việc cần làm | Kết quả mong đợi | Đạt / Không đạt | Ghi chú |
 | --- | --- | --- | --- | --- |
@@ -43,7 +43,20 @@ Làm lần lượt và điền kết quả vào bảng. Ghi rõ chỗ sai (bài 
 | 5 | Bấm **Dừng** giữa chừng | Bài đã đọc vẫn còn; chạy lại được | | |
 | 6 | Xem qua các phần chờ | Ghi lại chỗ muốn đổi trước khi chức năng được làm thật | | |
 
-## 5. Đối chiếu Tổng quan và Báo cáo với các lượt chạy
+## 5. Thử phần chạy ngầm
+
+Làm sau khi bước 1 đến 5 ở mục 4 đã đạt. Điền kết quả vào bảng; ghi rõ chỗ sai, không ghi nội dung bài.
+
+| # | Việc cần làm | Kết quả mong đợi | Đạt / Không đạt | Ghi chú |
+| --- | --- | --- | --- | --- |
+| 1 | Bấm "Chạy ngay", đóng app, mở lại | Lượt đã xong hoặc vẫn đang chạy | | |
+| 2 | Tắt `FacebookCrawler.exe` chạy ngầm bằng Task Manager giữa lượt | Nhóm tự chạy lại trong khoảng 10 phút, không có bài trùng | | |
+| 3 | Cài tác vụ ở màn hình Hệ thống | Không bị hỏi mật khẩu hay quyền quản trị; sau 5 phút có "Lần gọi gần nhất" | | |
+| 4 | Bấm "Tạm dừng tất cả" khi đang chạy | Lượt đang chạy chạy nốt, nhóm đang chờ không chạy | | |
+| 5 | Dừng một nhóm khi hai nhóm đang chạy | Nhóm đó dừng trong 30 giây, nhóm kia chạy tiếp | | |
+| 6 | Mở `logs\worker.log`, chép số giây, MB và CPU của 5 lượt (dòng "Visit ended"); đặt 2, rồi 4 trình duyệt cùng lúc và ghi máy có chậm không | Có đủ số liệu; máy vẫn dùng được | | |
+
+## 6. Đối chiếu Tổng quan và Báo cáo với các lượt chạy
 
 Sau các lượt ở bước 2, 4 và 5:
 
@@ -52,18 +65,19 @@ Sau các lượt ở bước 2, 4 và 5:
 - Mở **Báo cáo** với kỳ 7 ngày gần nhất: mỗi bài chỉ được tính một lần trong kỳ (với mỗi nhóm hoặc session khi lọc), theo loại tốt nhất: mới, rồi có thay đổi, rồi không đổi. Số này có thể nhỏ hơn tổng các lượt, không phải bằng tổng. Hãy đối chiếu theo số bài khác nhau bạn thấy ở các lượt; lọc theo nhóm hoặc session thì chỉ còn số của nhóm hoặc session đó. Chạy lại ngay một nhóm (bước 4) trong cùng ngày thì số bài mới, có thay đổi và không đổi **đều không đổi** (bài đã tính rồi), kể cả "không đổi" cũng không tăng; chỉ màn hình **Lượt chạy** ghi thêm lượt mới.
 - Ghi lại mọi chỗ lệch (số nào, kỳ nào), không ghi nội dung bài.
 
-## 6. Nâng cấp lên bản mới
+## 7. Nâng cấp lên bản mới
 
-1. Đóng app (nếu đang crawl, app hỏi; lượt đó sẽ dừng).
-2. Tải bản mới như mục 1.
-3. Xóa thư mục chương trình cũ và giải nén bản mới vào cùng chỗ (hoặc đổi tên thư mục cũ để giữ lại).
-4. Mở lại app.
+1. Bấm Tạm dừng tất cả, đợi Hệ thống báo có thể thay thư mục app.
+2. Đóng app (tiến trình chạy ngầm tự rời đi khi app thay thư mục; app đợi tối đa 30 giây).
+3. Tải bản mới như mục 1.
+4. Xóa thư mục chương trình cũ và giải nén bản mới vào cùng chỗ (hoặc đổi tên thư mục cũ để giữ lại).
+5. Mở lại app, rồi bấm Tiếp tục.
 
 Dữ liệu (session, nhóm, kết quả đã đọc, cài đặt, nhật ký) nằm ở `%LOCALAPPDATA%\FacebookCrawler`, tách khỏi thư mục chương trình nên thay chương trình không mất dữ liệu. Khi bản mới có cấu trúc dữ liệu mới, app tự nâng cấp file SQLite và **sao lưu file cũ trước** (bản sao nằm cạnh file dữ liệu). Nâng cấp lỗi thì file cũ còn nguyên và app báo rõ. Dữ liệu của phiên bản mới hơn thì bản cũ từ chối mở; hãy dùng bản mới. Đừng tự xóa hoặc chép thư mục dữ liệu đi nơi khác.
 
 Muốn để file SQLite (nhóm, bài, bình luận, lượt chạy) ở ổ khác, vào **Hệ thống**, mục **Nơi lưu dữ liệu**, nhập thư mục mới, bấm **Đổi nơi lưu** rồi đóng và mở lại app. App chép dữ liệu sang lúc mở lại và giữ nguyên file cũ; chuyển không được thì app dùng tiếp file cũ và báo lý do. Session, cài đặt và nhật ký vẫn ở `%LOCALAPPDATA%\FacebookCrawler`. Không dùng được ổ mạng.
 
-## 7. Gửi lại lỗi mà không gửi thư mục dữ liệu
+## 8. Gửi lại lỗi mà không gửi thư mục dữ liệu
 
 **Không gửi thư mục dữ liệu**: nó chứa phiên đăng nhập Facebook và nội dung thật đã thu thập. Chỉ gửi:
 
@@ -73,9 +87,9 @@ Muốn để file SQLite (nhóm, bài, bình luận, lượt chạy) ở ổ kh�
 
 Không gửi: cookie, các thư mục `profiles` và `staging` (chứa phiên đăng nhập Facebook), tệp cơ sở dữ liệu và bản sao lưu của nó, tệp cài đặt, mọi tệp ngoài `logs\app.log`, ảnh chụp chưa che nội dung bài hay tên người khác.
 
-## 8. Hạn chế đã biết
+## 9. Hạn chế đã biết
 
-- **Chưa chạy ngầm, chưa có lịch.** Đóng app thì dừng crawl; không có gì tự chạy khi app đóng hay khi khóa máy. Các phần "Lịch chạy", "Lượt chạy sắp tới", "Tác vụ Windows", "Giới hạn chạy ngầm" chỉ là giao diện chờ.
+- **Đã chạy ngầm nhưng chưa có lịch.** Lượt chạy tiếp khi đóng app, nhưng chưa có gì tự bắt đầu theo giờ; các phần "Lịch chạy", "Lượt chạy sắp tới", "Giới hạn chạy ngầm" vẫn chỉ là giao diện chờ. Nhóm bị gián đoạn ba lần liền chưa được hoãn 10 phút (cần lịch). Phần chạy ngầm chưa được thử trên Windows thật.
 - Chưa tải ảnh và video; chưa lấy bài cũ.
 - **Đọc bình luận chậm:** khoảng 10 đến 15 giây mỗi bài, nên 20 bài mất chừng 4 đến 5 phút.
 - Đã thử với Facebook hiển thị tiếng Anh. Tiếng Việt dựa trên các nhãn đã biết nhưng chưa thử lại với giao diện hiện nay.

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from uuid import UUID
 
 from fastapi import APIRouter, Response
@@ -72,9 +73,10 @@ async def _existing(services: Services, group_ids: list[UUID]) -> dict[UUID, str
 
 @router.get("/groups", response_model=list[GroupOut])
 async def list_groups(services: Svc) -> list[GroupOut]:
-    snapshot = services.queue.snapshot()
+    snapshot = await services.work.snapshot(datetime.now(UTC))
     names = {s.id: s.name for s in await services.sessions.list()}
-    running = snapshot.current.target_id if snapshot.current else None
+    running = {r.target_id for r in snapshot.running}
+    waiting = {w.target_id for w in snapshot.waiting}
     profiles = await services.profiles.list()
     profile_names = {p.id: p.name for p in profiles}
     default_name = next((p.name for p in profiles if p.is_default), "Mặc định")
@@ -94,11 +96,7 @@ async def list_groups(services: Svc) -> list[GroupOut]:
             own_limits=LimitsBody(**vars(t.own_limits)) if t.own_limits else None,
             mark=t.mark,
             post_count=t.post_count,
-            state="RUNNING"
-            if t.id == running
-            else "WAITING"
-            if t.id in snapshot.waiting
-            else None,
+            state="RUNNING" if t.id in running else "WAITING" if t.id in waiting else None,
         )
         for t in await services.targets.list()
     ]
@@ -142,17 +140,16 @@ async def set_enabled(body: EnabledBody, services: Svc) -> Response:
     await _existing(services, body.group_ids)
     await services.targets.set_enabled(body.group_ids, body.enabled)
     if not body.enabled:
-        services.queue.discard(body.group_ids)  # a group that already runs is not stopped
+        # A waiting request is cancelled; a group that already runs is not stopped.
+        await services.work.cancel(body.group_ids, datetime.now(UTC))
     return Response(status_code=204)
 
 
 @router.post("/groups/remove", status_code=204)
 async def remove(body: RemoveBody, services: Svc) -> Response:
     names = await _existing(services, body.group_ids)
-    snapshot = services.queue.snapshot()
-    busy = set(snapshot.waiting)
-    if snapshot.current is not None:
-        busy.add(snapshot.current.target_id)
+    snapshot = await services.work.snapshot(datetime.now(UTC))
+    busy = {w.target_id for w in snapshot.waiting} | {r.target_id for r in snapshot.running}
     blocked = [names[group_id] for group_id in body.group_ids if group_id in busy]
     if blocked:
         raise ApiError(

@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections import Counter
+from datetime import UTC, datetime
 from uuid import UUID
 
 from fastapi import APIRouter, Response
@@ -24,6 +26,7 @@ from fbcrawler.api.schemas import (
 )
 from fbcrawler.api.services import Services
 from fbcrawler.core.adapters.browser.profile_lock import SessionBusyError
+from fbcrawler.core.adapters.windows_task import TaskState
 from fbcrawler.core.domain.results import RunResult
 
 log = logging.getLogger(__name__)
@@ -53,6 +56,13 @@ def _start(
         raise _busy() from None
 
 
+async def _task_installed(services: Services) -> bool | None:
+    state = await asyncio.to_thread(services.task.state)
+    if state is TaskState.UNSUPPORTED:
+        return None
+    return state is TaskState.ACTIVE
+
+
 @router.get("/setup", response_model=SetupOut)
 async def setup(services: Svc) -> SetupOut:
     settings = services.settings.load()
@@ -66,6 +76,7 @@ async def setup(services: Svc) -> SetupOut:
         session=any(view.status == "READY" for view in await services.sessions.list()),
         group=bool(await services.targets.list()),
         run=run,
+        task=await _task_installed(services),
     )
 
 
@@ -176,7 +187,7 @@ async def set_paused(session_id: UUID, body: PausedBody, services: Svc) -> Respo
     if body.paused:
         # Groups of this session that wait are taken out; the one that runs goes on.
         mine = {t.id for t in await services.targets.list() if t.session_id == session_id}
-        services.queue.discard(mine)
+        await services.work.cancel(mine, datetime.now(UTC))
     return Response(status_code=204)
 
 

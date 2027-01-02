@@ -15,12 +15,14 @@ import pytest
 from sqlalchemy import func, select
 
 from fbcrawler.core.adapters.browser.installed import BrowserLaunchError
-from fbcrawler.core.adapters.browser.profile_lock import ProfileLock
+from fbcrawler.core.adapters.browser.profile_lock import ProfileLock, SessionBusyError
 from fbcrawler.core.adapters.browser.runtime import BrowserRuntime
 from fbcrawler.core.adapters.database.content import ContentRepository
 from fbcrawler.core.adapters.database.models import Comment, Post
 from fbcrawler.core.adapters.database.runs import RunRepository, RunView, StepView
 from fbcrawler.core.adapters.database.targets import Target
+from fbcrawler.core.adapters.database.unit import write_guard
+from fbcrawler.core.adapters.database.work import HoldLostError
 from fbcrawler.core.application import crawl as crawl_module
 from fbcrawler.core.application.crawl import CrawlProgress, GroupCrawler
 from fbcrawler.core.config.settings import CrawlLimits
@@ -210,16 +212,77 @@ async def test_network_failure_keeps_the_session_status(world: World, site: Site
     assert await status_of(world) == "READY"
 
 
-async def test_busy_session_fails_only_this_run(world: World) -> None:
+async def test_busy_session_raises_and_leaves_no_run(world: World) -> None:
     lock = ProfileLock(world.env.paths, world.session_id)
     lock.acquire()
     try:
-        view = await world.crawl()
+        with pytest.raises(SessionBusyError):
+            await world.crawl()
     finally:
         lock.release()
-    assert outline(view) == [("DISCOVER", RunResult.FAILED, "SESSION_BUSY")]
+    assert await world.runs.list() == []
     assert await status_of(world) == "READY"
     assert (await world.crawl()).steps[0].result is RunResult.FIRST
+
+
+async def test_run_id_is_known_before_the_browser_opens(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: list[UUID] = []
+
+    async def fail(self: BrowserRuntime, *args: Any, **kwargs: Any) -> BrowserRef:
+        assert seen  # reported before the launch
+        raise BrowserLaunchError(None, None, "1", "Không khởi động được trình duyệt")
+
+    monkeypatch.setattr(BrowserRuntime, "open", fail)
+    with pytest.raises(BrowserLaunchError):
+        await world.crawler.crawl(
+            world.target.id, LIMITS, False, lambda run_id, _step: seen.append(run_id)
+        )
+    (view,) = await world.runs.list()
+    assert seen == [view.id]
+    assert world.progress == []
+
+
+def refuse_after(counter: Any, limit: int) -> Any:
+    """A write guard that lets `limit` posts or comment snapshots be saved, then refuses."""
+
+    def check(session: Any) -> None:
+        if counter() >= limit:
+            raise HoldLostError
+
+    return check
+
+
+async def test_losing_the_hold_stops_writes_and_closes_the_browser(world: World) -> None:
+    with write_guard(refuse_after(lambda: world.count(Post), 1)), pytest.raises(HoldLostError):
+        await world.crawl()
+    assert world.count(Post) == 1
+    assert await world.mark() is None
+    assert_profile_free(world)
+    (view,) = await world.runs.list()
+    assert view.finished_at is None
+    assert outline(view)[0][1] is None  # no failure was written
+
+
+async def test_losing_the_hold_during_comments_opens_no_further_post(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    opened: list[str] = []
+    real_refresh = BrowserRuntime.refresh_comments
+
+    async def refresh(
+        self: BrowserRuntime, ref: BrowserRef, permalink: str, *args: Any, **kwargs: Any
+    ) -> Any:
+        opened.append(permalink)
+        return await real_refresh(self, ref, permalink, *args, **kwargs)
+
+    monkeypatch.setattr(BrowserRuntime, "refresh_comments", refresh)
+    with write_guard(refuse_after(lambda: world.count(Comment), 1)), pytest.raises(HoldLostError):
+        await world.crawl()
+    assert len(opened) == 1  # the hold is checked before the second post is opened
+    assert world.count(Comment) == 1
+    assert_profile_free(world)
 
 
 async def test_browser_failure_is_recorded_and_raised(
@@ -409,4 +472,23 @@ async def test_errors_carry_no_page_content(
     assert "bí mật" not in caplog.text
     stored = b"".join(p.read_bytes() for p in world.env.paths.base.glob("test.db*"))
     assert stored and "bí mật".encode() not in stored
+    assert_profile_free(world)
+
+
+async def test_losing_the_hold_while_stopping_still_raises_the_cancellation(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    started = asyncio.Event()
+
+    async def hang(*args: Any, **kwargs: Any) -> Any:
+        started.set()
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(BrowserRuntime, "scan_feed", hang)
+    with write_guard(refuse_after(lambda: int(started.is_set()), 1)):
+        task = asyncio.create_task(world.crawl())
+        await started.wait()
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
     assert_profile_free(world)

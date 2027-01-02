@@ -7,10 +7,6 @@ export function WorkerLimits() {
       <Pending feature="worker-limits">
         <div className="grid">
           <label className="pfield">
-            Số trình duyệt chạy cùng lúc
-            <input type="number" defaultValue={2} />
-          </label>
-          <label className="pfield">
             Số lượt mỗi giờ mỗi session
             <input type="number" defaultValue={10} />
           </label>

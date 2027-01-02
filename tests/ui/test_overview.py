@@ -83,7 +83,9 @@ async def test_a_problem_shows_goes_to_its_screen_and_goes_away(app_page: LiveAp
     await expect(page.get_by_role("heading", level=1, name="Session")).to_be_visible()
     await live.services.accounts.set_status(session, "READY", datetime.now(UTC))
     await page.evaluate("location.hash = '#/tong-quan'")
-    await expect(page.get_by_text(NONE_TO_DO)).to_be_visible()
+    # An answer asked for before the change may still be on its way and is shown first; the
+    # screen asks again every 10 seconds.
+    await expect(page.get_by_text(NONE_TO_DO)).to_be_visible(timeout=15_000)
 
 
 async def test_group_without_session_goes_to_groups(app_page: LiveApp) -> None:
@@ -140,9 +142,11 @@ async def test_running_group_has_a_stop_button(app_page: LiveApp) -> None:
     await live.services.sessions.start()
     page = await open_overview(live)
     await expect(page.get_by_text("Không có nhóm nào đang chạy")).to_be_visible()
-    live.services.queue.add([target])
-    await expect(page.get_by_text("Nhóm một · Đang đọc bài: 32/50 bài")).to_be_visible()
-    await page.get_by_role("button", name="Dừng nhóm đang chạy").click()
+    await live.request([target])
+    await expect(page.locator("li").filter(has_text="Nhóm một")).to_contain_text(
+        "Đang đọc bài: 32/50 bài"
+    )
+    await page.get_by_role("button", name="Dừng Nhóm một").click()
     await expect(page.get_by_text("Không có nhóm nào đang chạy")).to_be_visible()
     assert live.crawler.cancels == 1
 

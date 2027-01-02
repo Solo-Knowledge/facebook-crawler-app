@@ -133,7 +133,7 @@ async def test_removing_a_running_or_waiting_group_is_refused(env: Env) -> None:
     waiting = await add_group(env, session, "https://www.facebook.com/groups/456/")
     env.crawler.hold(running)
     await env.client.post("/api/runs", json={"group_ids": [str(running), str(waiting)]})
-    await asyncio.sleep(0.05)
+    await env.until_running(running)
     for group in (running, waiting):
         body = assert_error(
             await env.client.post("/api/groups/remove", json={"group_ids": [str(group)]}),
@@ -178,17 +178,23 @@ async def test_run_adds_groups_and_the_queue_shows_progress(env: Env) -> None:
     env.crawler.hold(group)
     response = await env.client.post("/api/runs", json={"group_ids": [str(group)]})
     assert response.json() == {"added": 1}
-    await asyncio.sleep(0.05)
-    queue = (await env.client.get("/api/queue")).json()
-    assert queue["current"]["target_id"] == str(group)
-    assert queue["current"]["progress"]["posts_seen"] == 3
+    await env.until_running(group)
+    queue = await env.queue()
+    (running,) = queue["running"]
+    assert running["target_id"] == str(group)
+    assert running["progress"]["posts_seen"] == 3
+    assert running["session_name"] == "session-01"
     assert queue["waiting"] == []
+    assert queue["worker_seen"] is True and queue["paused"] is False
+    assert queue["problem"] is None
     again = await env.client.post("/api/runs", json={"group_ids": [str(group)]})
     assert again.json() == {"added": 0}
     stopped = await env.client.post("/api/queue/stop", json={"all": False})
     assert stopped.status_code == 200
+    assert stopped.json()["running"][0]["stopping"] is True  # it returns at once
+    await env.until_idle()
     assert env.crawler.cancels == 1
-    assert (await env.client.get("/api/queue")).json()["current"] is None
+    assert (await env.queue())["running"] == []
 
 
 async def test_opening_the_app_again_does_not_touch_a_running_crawl(env: Env) -> None:
@@ -196,15 +202,15 @@ async def test_opening_the_app_again_does_not_touch_a_running_crawl(env: Env) ->
     group = await add_group(env, session)
     env.crawler.hold(group)
     await env.client.post("/api/runs", json={"group_ids": [str(group)]})
-    await asyncio.sleep(0.05)
+    await env.until_running(group)
     from tests.api.conftest import TOKEN
 
     for _ in range(2):  # a second tab, or a reload
         assert (await env.anonymous.get("/open", params={"token": TOKEN})).status_code == 303
         assert (await env.anonymous.get("/api/groups")).status_code == 200
     queue = (await env.client.get("/api/queue")).json()
-    assert queue["current"]["target_id"] == str(group)
-    assert queue["current"]["stopping"] is False
+    assert queue["running"][0]["target_id"] == str(group)
+    assert queue["running"][0]["stopping"] is False
     assert env.crawler.cancels == 0
     env.crawler.hold(group).set()
 
@@ -231,6 +237,7 @@ async def test_setup_says_what_exists(env: Env) -> None:
         "session": False,
         "group": False,
         "run": False,
+        "task": False,
     }
     env.set_tested("/opt/browser/chrome")
     session = env.make_session()
@@ -243,6 +250,7 @@ async def test_setup_says_what_exists(env: Env) -> None:
         "session": True,
         "group": True,
         "run": False,
+        "task": False,
     }
     env.set_browser(None)
     assert (await env.client.get("/api/setup")).json()["browser"] is False
@@ -313,7 +321,7 @@ async def test_a_browser_that_works_is_not_saved_while_a_crawl_uses_another(
     group = await add_group(env, env.make_session())
     env.crawler.hold(group)
     await env.client.post("/api/runs", json={"group_ids": [str(group)]})
-    await asyncio.sleep(0.05)
+    await env.until_running(group)
     started = await env.client.post("/api/browsers/test", json={"path": "/x/chrome"})
     ended = await wait_for(env, started.json()["id"])
     assert ended["status"] == "FAILED" and "chưa lưu" in ended["message"]
@@ -661,7 +669,7 @@ async def test_changing_the_browser_during_a_crawl_is_refused(env: Env) -> None:
     group = await add_group(env, env.make_session())
     env.crawler.hold(group)
     await env.client.post("/api/runs", json={"group_ids": [str(group)]})
-    await asyncio.sleep(0.05)
+    await env.until_running(group)
     changed = await env.client.put("/api/system", json=system_body(env, browser_path="/other"))
     assert_error(changed, 409, "BROWSER_IN_USE")
     assert env.services.settings.load().browser_path == "/opt/browser/chrome"
@@ -798,20 +806,21 @@ async def test_disabling_or_pausing_takes_waiting_groups_out_but_keeps_the_runni
     waiting = await add_group(env, mine, "https://www.facebook.com/groups/456/")
     third = await add_group(env, other, "https://www.facebook.com/groups/789/")
     await env.services.sessions.start()
+    env.set_max_browsers(1)  # so that the group of the other session waits
     env.crawler.hold(running)
     await env.client.post(
         "/api/runs", json={"group_ids": [str(running), str(waiting), str(third)]}
     )
-    await asyncio.sleep(0.05)
+    await env.until_running(running)
     await env.client.post(
         "/api/groups/enabled", json={"group_ids": [str(waiting), str(running)], "enabled": False}
     )
     queue = (await env.client.get("/api/queue")).json()
-    assert queue["current"]["target_id"] == str(running)
+    assert queue["running"][0]["target_id"] == str(running)
     assert [w["target_id"] for w in queue["waiting"]] == [str(third)]
     await env.client.post(f"/api/sessions/{other}/paused", json={"paused": True})
     queue = (await env.client.get("/api/queue")).json()
-    assert queue["current"]["target_id"] == str(running)
+    assert queue["running"][0]["target_id"] == str(running)
     assert queue["waiting"] == []
     await env.client.post("/api/queue/stop", json={"all": True})
 

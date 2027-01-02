@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 from dataclasses import replace
-from datetime import datetime
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, Response
 from sqlalchemy.engine import make_url
@@ -33,6 +34,8 @@ from fbcrawler.core.adapters.database.location import (
     plan_move,
 )
 from fbcrawler.core.adapters.disk import free_bytes, open_folder, total_bytes, used_bytes
+from fbcrawler.core.adapters.worker_process import WorkerStartError
+from fbcrawler.core.application.worker import BROWSER_FAILED
 from fbcrawler.core.config.logs import prune_logs
 from fbcrawler.core.config.settings import AppSettings
 
@@ -47,6 +50,7 @@ def _system_out(services: Services, settings: AppSettings) -> SystemOut:
         browser_path=settings.browser_path,
         headed_crawl=settings.headed_crawl,
         log_days=settings.log_days,
+        max_browsers=settings.max_browsers,
         data_dir=str(services.paths.base),
         database_kind=url.get_backend_name(),
         database_path=url.database,
@@ -57,8 +61,8 @@ def _system_out(services: Services, settings: AppSettings) -> SystemOut:
 
 async def _forget_logins(services: Services) -> None:
     """Get ready for another browser. Raises ApiError while the current one is in use."""
-    # Groups that only wait do not block: a queue halted by a bad browser needs this change.
-    crawling = services.queue.snapshot().current is not None
+    # Groups that only wait do not block: a worker halted by a bad browser needs this change.
+    crawling = bool((await services.work.snapshot(datetime.now(UTC))).running)
     if crawling or services.operations.busy_keys() - {BROWSER_TEST}:
         raise ApiError(
             409,
@@ -70,6 +74,18 @@ async def _forget_logins(services: Services) -> None:
     await services.accounts.reset_all()
 
 
+async def _browser_changed(services: Services) -> None:
+    """Another browser may work: groups held back by the old one go on without another press."""
+    work = services.work
+    problem = (await work.snapshot(datetime.now(UTC))).problem
+    if problem is None or problem.code != BROWSER_FAILED:
+        return
+    await work.set_problem(None)
+    if await work.needs_worker(datetime.now(UTC)):
+        with contextlib.suppress(WorkerStartError):  # the watch tries again
+            services.wake_worker()
+
+
 @router.get("/system", response_model=SystemOut)
 async def get_system(services: Svc) -> SystemOut:
     return _system_out(services, services.settings.load())
@@ -79,7 +95,8 @@ async def get_system(services: Svc) -> SystemOut:
 async def put_system(body: SystemUpdate, services: Svc) -> SystemOut:
     current = services.settings.load()
     browser = (body.browser_path or "").strip() or None
-    if browser != current.browser_path:
+    changed = browser != current.browser_path
+    if changed:
         await _forget_logins(services)
     # Read again: a browser test may have ended, and saved its path, during the reset.
     current = services.settings.load()
@@ -88,8 +105,11 @@ async def put_system(body: SystemUpdate, services: Svc) -> SystemOut:
         browser_path=browser,
         headed_crawl=body.headed_crawl,
         log_days=body.log_days if body.log_days is not None else current.log_days,
+        max_browsers=body.max_browsers if body.max_browsers is not None else current.max_browsers,
     )
     services.settings.save(updated)
+    if changed and browser is not None:
+        await _browser_changed(services)
     prune_logs(services.paths.logs, updated.log_days, datetime.now().astimezone())
     return _system_out(services, updated)
 
@@ -167,9 +187,12 @@ async def test_browser(body: BrowserTestBody, services: Svc) -> Operation:
             except ApiError as error:
                 return Outcome(OperationStatus.FAILED, f"{note}, nhưng chưa lưu: {error.message}")
         # Setup counts the browser as checked only for the path that opened.
+        before = services.settings.load().browser_path
         services.settings.save(
             replace(services.settings.load(), browser_path=body.path, tested_browser=body.path)
         )
+        if before != body.path:
+            await _browser_changed(services)
         return Outcome(OperationStatus.DONE, note)
 
     try:

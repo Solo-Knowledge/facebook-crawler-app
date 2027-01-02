@@ -1,7 +1,6 @@
-import { useState } from "react";
-import { ApiError, api } from "../api/client";
-import { useAction, useOverview, useQueue, type Overview as OverviewData } from "../api/queries";
+import { useOverview, type Overview as OverviewData } from "../api/queries";
 import { BarChart } from "../components/BarChart";
+import { RunningList } from "../components/RunningList";
 
 type Item = OverviewData["attention"][number];
 
@@ -45,48 +44,6 @@ function Attention({ items }: { items: Item[] }) {
   );
 }
 
-function Running() {
-  const queue = useQueue();
-  const [problem, setProblem] = useState<string | null>(null);
-  const stop = useAction(
-    async () => {
-      setProblem(null);
-      try {
-        await api.post("/queue/stop", { all: false });
-      } catch (error) {
-        setProblem(error instanceof ApiError ? error.message : "Không dừng được");
-      }
-    },
-    ["queue", "groups", "runs"],
-  );
-  const current = queue.data?.current;
-  if (!queue.data) return <p className="muted">Đang tải</p>;
-  if (!current) return <p className="muted">Không có nhóm nào đang chạy</p>;
-  const progress = current.progress;
-  const text = current.stopping
-    ? "Đang dừng"
-    : progress
-      ? progress.step === "COMMENTS"
-        ? `Đang đọc bình luận: ${progress.comment_posts_done}/${progress.comment_posts_total} bài`
-        : `Đang đọc bài: ${progress.posts_seen}/${progress.posts_limit} bài`
-      : "Đang chạy";
-  return (
-    <>
-      <p>
-        {current.group_name} · {text}
-      </p>
-      {problem && (
-        <div role="alert" className="notice notice-bad">
-          {problem}
-        </div>
-      )}
-      <button type="button" disabled={current.stopping || stop.isPending} onClick={() => stop.mutate(undefined)}>
-        Dừng nhóm đang chạy
-      </button>
-    </>
-  );
-}
-
 const shortDay = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 
 /** What needs doing comes first, then what is running, then the numbers. */
@@ -112,7 +69,7 @@ export function Overview() {
       </div>
       <div className="panel">
         <h2>Đang chạy</h2>
-        <Running />
+        <RunningList compact />
       </div>
       <div className="panel">
         <h2>Số liệu hôm nay</h2>

@@ -19,7 +19,11 @@ function useReloadOnQueueChange(): void {
   const queue = useQueue();
   const data = queue.data;
   const signature = data
-    ? [data.current?.target_id ?? "", data.current?.run_id ?? "", ...data.waiting.map((w) => w.target_id)].join("|")
+    ? [
+        ...data.running.map((r) => `${r.target_id}/${r.run_id ?? ""}`),
+        "|",
+        ...data.waiting.map((w) => w.target_id),
+      ].join(",")
     : null;
   useEffect(() => {
     if (signature === null) return;

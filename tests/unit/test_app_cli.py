@@ -268,6 +268,17 @@ def test_serving_turns_the_access_log_off_and_listens_on_loopback(
     assert seen["host"] == "127.0.0.1"
 
 
+def test_the_app_starts_the_real_worker_process(tmp_path: Path) -> None:
+    from fbcrawler.api.services import build_services
+    from fbcrawler.core.adapters.worker_process import ProcessStarter
+
+    services = build_services(Paths.create(tmp_path / "data"))
+    try:
+        assert isinstance(services.starter, ProcessStarter)
+    finally:
+        asyncio.run(services.close())
+
+
 def test_failed_startup_says_where_the_log_is(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -341,3 +352,142 @@ def test_build_that_waits_too_long_for_the_lock_is_a_clear_error(
     monkeypatch.setattr(web_build, "LOCK_WAIT_SECONDS", 0.1)
     with portalocker.Lock(repo.web / ".build.lock"), pytest.raises(WebBuildError, match="đợi"):
         ensure_web_built(repo.repo)
+
+
+# -- upgrade and move only while no worker runs ----------------------------------------------
+
+V2_SCHEMA = Path(__file__).parents[1] / "fixtures" / "database" / "schema_v2.sql"
+
+HOLD_UNTIL_ASKED = """
+import sys, time
+from pathlib import Path
+from fbcrawler.core.adapters.worker_process import LEAVE_FILE, WorkerLock
+from fbcrawler.core.config.paths import Paths
+
+base = Path(sys.argv[1])
+lock = WorkerLock(Paths.create(base))
+assert lock.acquire()
+print("locked", flush=True)
+if sys.argv[2] == "leave":
+    while not (base / LEAVE_FILE).exists():
+        time.sleep(0.05)
+    lock.release()
+    print("left", flush=True)
+time.sleep(60)
+"""
+
+
+def old_file(data: Path) -> Path:
+    import sqlite3
+
+    data.mkdir(parents=True, exist_ok=True)
+    file = data / "fbcrawler.db"
+    raw = sqlite3.connect(file)
+    raw.executescript(V2_SCHEMA.read_text(encoding="utf-8"))
+    raw.execute("PRAGMA user_version = 2")
+    raw.commit()
+    raw.close()
+    return file
+
+
+def version(file: Path) -> int:
+    import sqlite3
+
+    raw = sqlite3.connect(file)
+    try:
+        return int(raw.execute("PRAGMA user_version").fetchone()[0])
+    finally:
+        raw.close()
+
+
+def hold(data: Path, mode: str) -> subprocess.Popen[str]:
+    import sys
+
+    child = subprocess.Popen(
+        [sys.executable, "-c", HOLD_UNTIL_ASKED, str(data), mode],
+        stdout=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+    )
+    assert child.stdout is not None
+    assert child.stdout.readline().strip() == "locked"
+    return child
+
+
+def test_upgrade_waits_for_the_worker_to_leave(tmp_path: Path) -> None:
+    data = tmp_path / "data"
+    file = old_file(data)
+    child = hold(data, "leave")
+    try:
+        services, _ = cli.open_app(Paths.create(data), None, tmp_path)
+        asyncio.run(services.close())
+    finally:
+        child.kill()
+        child.communicate()
+    assert version(file) == 3
+    assert not (data / "worker.leave").exists()
+
+
+def test_upgrade_does_not_happen_while_the_worker_stays(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from fbcrawler.core.adapters import worker_process
+
+    data = tmp_path / "data"
+    file = old_file(data)
+    before = file.read_bytes()
+    child = hold(data, "stay")
+    original = worker_process.without_worker
+    monkeypatch.setattr(cli, "without_worker", lambda paths: original(paths, wait=0.3))
+    try:
+        with pytest.raises(cli.StartError, match="Chạy ngầm chưa dừng được"):
+            cli.open_app(Paths.create(data), None, tmp_path)
+    finally:
+        child.kill()
+        child.communicate()
+    assert file.read_bytes() == before
+    assert not (data / "worker.leave").exists()
+
+
+def test_planned_move_waits_too(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from dataclasses import replace
+
+    from fbcrawler.core.adapters import worker_process
+    from fbcrawler.core.config.settings import SettingsStore
+
+    data = tmp_path / "data"
+    paths = Paths.create(data)
+    data.mkdir(exist_ok=True)
+    database = open_database(f"sqlite:///{data / 'fbcrawler.db'}")
+    database.kw["bind"].dispose()
+    store = SettingsStore(paths)
+    target = tmp_path / "elsewhere" / "fbcrawler.db"
+    store.save(replace(store.load(), next_database=str(target)))
+    child = hold(data, "stay")
+    original = worker_process.without_worker
+    monkeypatch.setattr(cli, "without_worker", lambda p: original(p, wait=0.3))
+    try:
+        with pytest.raises(cli.StartError, match="Chạy ngầm chưa dừng được"):
+            cli.open_app(paths, None, tmp_path)
+    finally:
+        child.kill()
+        child.communicate()
+    assert not target.exists()
+    assert store.load().next_database == str(target)
+
+
+def test_a_current_file_does_not_disturb_the_worker(tmp_path: Path) -> None:
+    data = tmp_path / "data"
+    paths = Paths.create(data)
+    data.mkdir(exist_ok=True)
+    database = open_database(f"sqlite:///{data / 'fbcrawler.db'}")
+    database.kw["bind"].dispose()
+    child = hold(data, "stay")
+    try:
+        services, _ = cli.open_app(paths, None, tmp_path)
+        asyncio.run(services.close())
+        assert child.poll() is None
+        assert not (data / "worker.leave").exists()
+    finally:
+        child.kill()
+        child.communicate()

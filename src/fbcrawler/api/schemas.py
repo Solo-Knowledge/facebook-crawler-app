@@ -66,6 +66,7 @@ class SetupOut(BaseModel):
     session: bool
     group: bool
     run: bool
+    task: bool | None  # the Windows task is installed; None where there is no such task
 
 
 class SessionOut(BaseModel):
@@ -241,7 +242,7 @@ class ProgressOut(BaseModel):
     comments: int
 
 
-class QueueCurrentOut(BaseModel):
+class RunningBaseOut(BaseModel):
     target_id: UUID
     group_name: str
     run_id: UUID | None
@@ -250,19 +251,40 @@ class QueueCurrentOut(BaseModel):
     stopping: bool
 
 
+class RunningOut(RunningBaseOut):
+    session_name: str
+
+
 class QueueWaitingOut(BaseModel):
     target_id: UUID
     group_name: str
 
 
+class ProblemOut(BaseModel):
+    code: str
+    message: str
+
+
 class QueueOut(BaseModel):
-    current: QueueCurrentOut | None
+    running: list[RunningOut]
     waiting: list[QueueWaitingOut]
-    halted_reason: str | None
+    paused: bool
+    problem: ProblemOut | None
+    worker_seen: bool  # the worker was seen in the last 30 seconds
 
 
 class StopBody(BaseModel):
-    all: bool = False
+    all: bool = False  # stop everything and clear the waiting
+    target_id: UUID | None = None  # stop this group only
+
+
+class PauseBody(BaseModel):
+    paused: bool
+
+
+class TaskOut(BaseModel):
+    state: str  # a TaskState
+    last_wake_at: datetime | None  # when Windows last woke the worker
 
 
 # -- system -------------------------------------------------------------------------------
@@ -272,12 +294,14 @@ class SystemUpdate(BaseModel):
     browser_path: str | None
     headed_crawl: bool
     log_days: int | None = Field(default=None, ge=1, le=3650)
+    max_browsers: int | None = Field(default=None, ge=1, le=10)
 
 
 class SystemOut(BaseModel):
     browser_path: str | None
     headed_crawl: bool
     log_days: int
+    max_browsers: int
     data_dir: str
     database_kind: str
     database_path: str | None

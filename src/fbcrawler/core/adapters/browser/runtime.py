@@ -73,8 +73,9 @@ class BrowserRuntime:
         self._browser_path = browser_path
         self._driver: Playwright | None = None
         self._sessions: dict[UUID, _Session] = {}
-        # Guards the shared driver against concurrent start and stop.
+        # Guards only the driver and the number of its users, never a launch or a close.
         self._guard = asyncio.Lock()
+        self._users = 0
 
     async def open(self, profile: Profile, headed: bool = False) -> BrowserRef:
         """Lock the profile and launch its browser context.
@@ -85,11 +86,10 @@ class BrowserRuntime:
         lock = ProfileLock(self._paths, profile.id)
         lock.acquire()
         try:
-            async with self._guard:
-                context = await self._launch(profile, headed)
-                self._sessions[profile.id] = _Session(
-                    context, lock, self._paths.profiles / profile.relative_path
-                )
+            context = await self._launch(profile, headed)
+            self._sessions[profile.id] = _Session(
+                context, lock, self._paths.profiles / profile.relative_path
+            )
         except BaseException:
             lock.release()
             raise
@@ -168,14 +168,11 @@ class BrowserRuntime:
                     "Chưa chọn trình duyệt" if path is None else "Không tìm thấy trình duyệt",
                 )
             options = {"executable_path": path}
+        driver = await self._acquire_driver()
         try:
-            if self._driver is None:
-                self._driver = await _uninterrupted(
-                    async_playwright().start(), lambda driver: driver.stop()
-                )
             try:
                 return await _uninterrupted(
-                    self._driver.chromium.launch_persistent_context(
+                    driver.chromium.launch_persistent_context(
                         user_data_dir=str(profile_dir),
                         headless=not headed,
                         timezone_id=PAGE_TIMEZONE,
@@ -193,33 +190,46 @@ class BrowserRuntime:
                     "Không khởi động được trình duyệt",
                 ) from error
         except BaseException:
-            await self._stop_idle_driver()
+            await _uninterrupted(self._release_driver())
             raise
 
     async def _close(self, ref: BrowserRef) -> None:
-        async with self._guard:
-            session = self._sessions.pop(ref.id, None)
-            if session is None:
-                return
-            try:
-                # A crashed or user-closed browser has nothing left to close.
-                hung = False
-                try:
-                    await asyncio.wait_for(session.context.close(), self._close_timeout)
-                except TimeoutError:
-                    hung = True
-                except Exception:  # noqa: BLE001
-                    hung = False
-                if hung:
-                    # End this profile's processes so nothing keeps its folder.
-                    await asyncio.to_thread(kill_browsers, session.profile_dir)
-                await self._stop_idle_driver()
-            finally:
-                session.lock.release()
-
-    async def _stop_idle_driver(self) -> None:
-        if self._sessions or self._driver is None:
+        session = self._sessions.pop(ref.id, None)
+        if session is None:
             return
-        driver, self._driver = self._driver, None
-        with contextlib.suppress(Exception):
-            await asyncio.wait_for(driver.stop(), self._close_timeout)
+        try:
+            hung = False
+            try:
+                await asyncio.wait_for(session.context.close(), self._close_timeout)
+            except TimeoutError:
+                hung = True
+            except Exception:  # noqa: BLE001, S110
+                # A crashed or user-closed browser has nothing left to close.
+                pass
+            if hung:
+                # End this profile's processes so nothing keeps its folder.
+                await asyncio.to_thread(kill_browsers, session.profile_dir)
+            await self._release_driver()
+        finally:
+            session.lock.release()
+
+    async def _acquire_driver(self) -> Playwright:
+        """Start the driver if needed and count one more user of it."""
+        async with self._guard:
+            if self._driver is None:
+                self._driver = await _uninterrupted(
+                    async_playwright().start(), lambda driver: driver.stop()
+                )
+            self._users += 1
+            return self._driver
+
+    async def _release_driver(self) -> None:
+        """Give one use back; the last user stops the driver, outside the guard."""
+        async with self._guard:
+            self._users -= 1
+            driver = None
+            if self._users == 0:
+                driver, self._driver = self._driver, None
+        if driver is not None:
+            with contextlib.suppress(Exception):
+                await asyncio.wait_for(driver.stop(), self._close_timeout)

@@ -55,6 +55,6 @@ async def test_latest_finished_is_the_newest_finished_run_of_each_group(env: Env
     await runs.finish(newer)
     open_run = await runs.start(target.id, env.make_session(), {}, session_name="s")
     assert (await runs.latest_finished())[target.id].id == newer != older
-    await runs.interrupt_unfinished()
+    await env.services.work.expire(datetime.now(UTC))  # closes the run nobody holds
     assert (await runs.latest_finished())[target.id].id == newer
     assert open_run not in {v.id for v in (await runs.latest_finished()).values()}

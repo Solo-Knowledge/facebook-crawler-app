@@ -66,6 +66,7 @@ export function Groups() {
   const [dialog, setDialog] = useState<"profiles" | "schedule" | "config" | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
 
+  const paused = queue.data?.paused ?? false;
   const rows = groups.data ?? [];
   const chosen = rows.filter((group) => selected.has(group.id));
   const allSelected = rows.length > 0 && chosen.length === rows.length;
@@ -134,8 +135,8 @@ export function Groups() {
 
   const stateOf = (group: Group) => {
     if (!group.enabled) return <Tag tone="mute">Đã tắt</Tag>;
-    const current = queue.data?.current;
-    if (group.state === "RUNNING" && current?.target_id === group.id) {
+    const current = queue.data?.running.find((r) => r.target_id === group.id);
+    if (group.state === "RUNNING" && current) {
       const progress = current.progress;
       const text = current.stopping
         ? "Đang dừng"
@@ -174,7 +175,8 @@ export function Groups() {
         <button
           type="button"
           className="primary"
-          disabled={chosen.length === 0 || run.isPending}
+          disabled={chosen.length === 0 || run.isPending || paused}
+          title={paused ? "Chạy ngầm đang tạm dừng" : undefined}
           onClick={() => run.mutate(undefined)}
         >
           Chạy ngay
@@ -208,9 +210,9 @@ export function Groups() {
           Xóa nhóm
         </button>
       </div>
-      {queue.data?.halted_reason && (
+      {queue.data?.problem && (
         <div role="alert" className="notice notice-bad">
-          Hàng chờ đã dừng: {queue.data.halted_reason}
+          Chạy ngầm đang vướng lỗi: {queue.data.problem.message}
         </div>
       )}
       {problem && (

@@ -95,7 +95,7 @@ class AppServer:
         return open_address(actual, self._token)
 
     def stop(self, timeout: float = 60) -> None:
-        """Stop serving; the lifespan shutdown stops the queue and closes the services."""
+        """Stop serving; the lifespan shutdown closes the services. The worker goes on."""
         server, thread = self._server, self._thread
         if server is None or thread is None:
             return
@@ -108,14 +108,13 @@ class AppServer:
             log.warning("Server did not stop in time")
 
     def is_working(self) -> bool:
-        """Whether a group runs or waits, or an operation runs.
+        """Whether an operation (login, check, import) runs. Crawls belong to the worker,
+        which outlives the app, so they do not count.
 
-        Read from another thread: each value read is a whole object, so a stale answer is
+        Read from another thread: the value read is a whole object, so a stale answer is
         possible but never a broken one.
         """
-        snapshot = self._services.queue.snapshot()
-        busy = self._services.operations.busy_keys()
-        return snapshot.current is not None or bool(snapshot.waiting) or bool(busy)
+        return bool(self._services.operations.busy_keys())
 
     def _serve(self, server: uvicorn.Server, sock: socket.socket) -> None:
         async def serve() -> None:

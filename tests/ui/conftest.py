@@ -20,6 +20,7 @@ from playwright.async_api import Page, async_playwright
 from fbcrawler.api.app import create_app
 from fbcrawler.api.services import Services, build_services
 from fbcrawler.api.web_build import ensure_web_built
+from fbcrawler.core.adapters.windows_task import TaskState
 from fbcrawler.core.application.crawl import CrawlProgress
 from fbcrawler.core.config.paths import Paths
 from fbcrawler.core.config.settings import AppSettings, CrawlLimits
@@ -32,6 +33,8 @@ from fbcrawler.core.domain.observations import (
     PostDraft,
 )
 from fbcrawler.core.domain.results import RunResult
+from tests.support.task import FakeTask
+from tests.support.worker import InProcessStarter
 
 ROOT = Path(__file__).resolve().parents[2]
 TOKEN = "ui-test-token-0123456789abcdef"
@@ -153,6 +156,10 @@ class LiveApp:
         await runs.finish(run_id)
         return run_id
 
+    async def request(self, target_ids: list[UUID]) -> None:
+        """Ask for groups as "Chạy ngay" does; the app's watch starts the worker."""
+        await self.services.work.request(target_ids, datetime.now(UTC))
+
     def stop_server(self) -> None:
         self.server.should_exit = True
         self.thread.join(timeout=10)
@@ -171,7 +178,13 @@ def web_dist() -> Path:
 @pytest.fixture
 async def app_page(tmp_path: Path, web_dist: Path) -> AsyncIterator[LiveApp]:
     crawler = DrivenCrawler()
-    services = build_services(Paths.create(tmp_path / "data"), crawler=crawler)
+    starter = InProcessStarter(crawler)
+    services = build_services(Paths.create(tmp_path / "data"), starter)
+    starter.attach(services)
+    services.task = FakeTask(TaskState.UNSUPPORTED)  # a test that needs a task replaces it
+    # Requests made by a test go straight to the database: the watch starts the worker soon.
+    services.watch_seconds = 0.05
+    services.restart_seconds = 0.5
     settings = services.settings.load()
     services.settings.save(
         AppSettings(**{**settings.__dict__, "browser_path": "/opt/browser/chrome"})

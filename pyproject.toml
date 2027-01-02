@@ -18,6 +18,7 @@ dependencies = [
 [project.scripts]
 fbcrawler-probe = "fbcrawler.probe.cli:main"
 fbcrawler-app = "fbcrawler.api.cli:main"
+fbcrawler-worker = "fbcrawler.worker.main:main"
 
 [project.gui-scripts]
 fbcrawler-desktop = "fbcrawler.desktop.app:main"

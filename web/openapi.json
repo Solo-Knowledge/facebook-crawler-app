@@ -787,6 +787,19 @@
         "title": "OverviewOut",
         "type": "object"
       },
+      "PauseBody": {
+        "properties": {
+          "paused": {
+            "title": "Paused",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "paused"
+        ],
+        "title": "PauseBody",
+        "type": "object"
+      },
       "PausedBody": {
         "properties": {
           "paused": {
@@ -948,6 +961,24 @@
         "title": "PostOut",
         "type": "object"
       },
+      "ProblemOut": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "ProblemOut",
+        "type": "object"
+      },
       "ProfileBody": {
         "properties": {
           "limits": {
@@ -1051,82 +1082,28 @@
         "title": "ProgressOut",
         "type": "object"
       },
-      "QueueCurrentOut": {
-        "properties": {
-          "group_name": {
-            "title": "Group Name",
-            "type": "string"
-          },
-          "progress": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ProgressOut"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "run_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Run Id"
-          },
-          "started_at": {
-            "format": "date-time",
-            "title": "Started At",
-            "type": "string"
-          },
-          "stopping": {
-            "title": "Stopping",
-            "type": "boolean"
-          },
-          "target_id": {
-            "format": "uuid",
-            "title": "Target Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "target_id",
-          "group_name",
-          "run_id",
-          "started_at",
-          "progress",
-          "stopping"
-        ],
-        "title": "QueueCurrentOut",
-        "type": "object"
-      },
       "QueueOut": {
         "properties": {
-          "current": {
+          "paused": {
+            "title": "Paused",
+            "type": "boolean"
+          },
+          "problem": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/QueueCurrentOut"
+                "$ref": "#/components/schemas/ProblemOut"
               },
               {
                 "type": "null"
               }
             ]
           },
-          "halted_reason": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Halted Reason"
+          "running": {
+            "items": {
+              "$ref": "#/components/schemas/RunningOut"
+            },
+            "title": "Running",
+            "type": "array"
           },
           "waiting": {
             "items": {
@@ -1134,12 +1111,18 @@
             },
             "title": "Waiting",
             "type": "array"
+          },
+          "worker_seen": {
+            "title": "Worker Seen",
+            "type": "boolean"
           }
         },
         "required": [
-          "current",
+          "running",
           "waiting",
-          "halted_reason"
+          "paused",
+          "problem",
+          "worker_seen"
         ],
         "title": "QueueOut",
         "type": "object"
@@ -1449,6 +1432,65 @@
         "title": "RunOut",
         "type": "object"
       },
+      "RunningOut": {
+        "properties": {
+          "group_name": {
+            "title": "Group Name",
+            "type": "string"
+          },
+          "progress": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProgressOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "session_name": {
+            "title": "Session Name",
+            "type": "string"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "stopping": {
+            "title": "Stopping",
+            "type": "boolean"
+          },
+          "target_id": {
+            "format": "uuid",
+            "title": "Target Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "target_id",
+          "group_name",
+          "run_id",
+          "started_at",
+          "progress",
+          "stopping",
+          "session_name"
+        ],
+        "title": "RunningOut",
+        "type": "object"
+      },
       "SessionOut": {
         "properties": {
           "account_id": {
@@ -1551,13 +1593,25 @@
           "session": {
             "title": "Session",
             "type": "boolean"
+          },
+          "task": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task"
           }
         },
         "required": [
           "browser",
           "session",
           "group",
-          "run"
+          "run",
+          "task"
         ],
         "title": "SetupOut",
         "type": "object"
@@ -1616,6 +1670,18 @@
             "default": false,
             "title": "All",
             "type": "boolean"
+          },
+          "target_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Id"
           }
         },
         "title": "StopBody",
@@ -1672,6 +1738,10 @@
             "title": "Log Days",
             "type": "integer"
           },
+          "max_browsers": {
+            "title": "Max Browsers",
+            "type": "integer"
+          },
           "next_database_path": {
             "anyOf": [
               {
@@ -1688,6 +1758,7 @@
           "browser_path",
           "headed_crawl",
           "log_days",
+          "max_browsers",
           "data_dir",
           "database_kind",
           "database_path",
@@ -1726,6 +1797,19 @@
               }
             ],
             "title": "Log Days"
+          },
+          "max_browsers": {
+            "anyOf": [
+              {
+                "maximum": 10.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Browsers"
           }
         },
         "required": [
@@ -1733,6 +1817,32 @@
           "headed_crawl"
         ],
         "title": "SystemUpdate",
+        "type": "object"
+      },
+      "TaskOut": {
+        "properties": {
+          "last_wake_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Wake At"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "last_wake_at"
+        ],
+        "title": "TaskOut",
         "type": "object"
       },
       "ValidationError": {
@@ -2333,8 +2443,48 @@
         "summary": "Get Queue"
       }
     },
+    "/api/queue/paused": {
+      "put": {
+        "description": "Pausing lets running visits finish; resuming with something waiting starts the worker.",
+        "operationId": "set_paused_api_queue_paused_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PauseBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueueOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Paused"
+      }
+    },
     "/api/queue/stop": {
       "post": {
+        "description": "Ask the worker to stop; it returns at once and the state shows `stopping`.",
         "operationId": "stop_queue_api_queue_stop_post",
         "requestBody": {
           "content": {
@@ -3048,6 +3198,56 @@
           }
         },
         "summary": "Open Logs"
+      }
+    },
+    "/api/system/task": {
+      "delete": {
+        "operationId": "remove_task_api_system_task_delete",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Remove Task"
+      },
+      "get": {
+        "operationId": "get_task_api_system_task_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Task"
+      },
+      "post": {
+        "operationId": "install_task_api_system_task_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Install Task"
       }
     }
   }
