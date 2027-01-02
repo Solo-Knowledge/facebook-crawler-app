@@ -83,7 +83,9 @@ async def test_a_problem_shows_goes_to_its_screen_and_goes_away(app_page: LiveAp
     await expect(page.get_by_role("heading", level=1, name="Session")).to_be_visible()
     await live.services.accounts.set_status(session, "READY", datetime.now(UTC))
     await page.evaluate("location.hash = '#/tong-quan'")
-    await expect(page.get_by_text(NONE_TO_DO)).to_be_visible()
+    # An answer asked for before the change may still be on its way and is shown first; the
+    # screen asks again every 10 seconds.
+    await expect(page.get_by_text(NONE_TO_DO)).to_be_visible(timeout=15_000)
 
 
 async def test_group_without_session_goes_to_groups(app_page: LiveApp) -> None:
