@@ -10,7 +10,7 @@ Dành cho chủ dự án. Bản này là `FacebookCrawler.exe` chạy trên Wind
 
 1. Mở trang GitHub của dự án, tab **Actions**, chọn workflow **App**, mở một lần chạy gần nhất có dấu tích xanh. Nếu chưa có lần chạy nào xanh (workflow chưa chạy trên Windows), đừng dùng bản tải về.
 2. Ở cuối trang, mục **Artifacts**, tải `FacebookCrawler-windows`. Tệp chỉ được giữ vài ngày; hết hạn thì nhờ người làm dự án chạy lại workflow (**Run workflow**).
-3. Giải nén **cả thư mục** vào một chỗ cố định trên ổ máy, ví dụ `C:\FacebookCrawler`. Đừng chạy thẳng từ bên trong tệp nén, và đừng đặt trong thư mục tải về hay thư mục đồng bộ (OneDrive). Đừng tách riêng `FacebookCrawler.exe`: nó cần các tệp đi kèm trong cùng thư mục (khoảng vài trăm MB).
+3. Giải nén vào một chỗ cố định trên ổ máy, ví dụ ổ `C:\`. Tệp nén chứa sẵn một thư mục `FacebookCrawler` (thành `C:\FacebookCrawler`); giữ nguyên **cả thư mục**. Đừng chạy thẳng từ bên trong tệp nén, và đừng đặt trong thư mục tải về hay thư mục đồng bộ (OneDrive). Đừng tách riêng `FacebookCrawler.exe`: nó cần các tệp đi kèm trong cùng thư mục (khoảng vài trăm MB).
 4. Dữ liệu của app không nằm trong thư mục này (xem mục 7).
 
 Muốn chạy từ mã nguồn thay cho `.exe` (Windows, WSL, Linux) thì xem README.

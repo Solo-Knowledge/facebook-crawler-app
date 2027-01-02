@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import subprocess
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -200,8 +199,9 @@ def test_run_schtasks_gives_up_quietly(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_the_user_is_never_empty(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("USERDOMAIN", raising=False)
     monkeypatch.delenv("USERNAME", raising=False)
-    monkeypatch.setattr(os, "name", os.name)
+    # Without USERNAME the real getuser() needs the pwd module, which Windows does not have.
+    monkeypatch.setattr(windows_task.getpass, "getuser", lambda: "someone")
     windows = Windows()
     task_for(tmp_path, windows).install()
     root = ET.fromstring(windows.files[0].decode("utf-16"))
-    assert text(root, "t:Principals/t:Principal/t:UserId")
+    assert text(root, "t:Principals/t:Principal/t:UserId") == "someone"

@@ -590,15 +590,15 @@ class FakeUsage(BrowserUsage):
 async def test_one_line_per_visit_with_numbers_only(
     bench: Bench, caplog: pytest.LogCaptureFixture
 ) -> None:
+    caplog.set_level(logging.INFO)  # from the start: the first visit may end before the second
     FakeUsage.samples = 0
     a, b = bench.group(uuid4()), bench.group(uuid4())
     bench.crawler.gate(a)
     await bench.work.request([a, b], T0)
     task = start(bench.engine(usage=FakeUsage))
-    await until(lambda: bench.crawler.progressed == [a, b] and FakeUsage.samples >= 3)
+    await until(lambda: set(bench.crawler.progressed) == {a, b} and FakeUsage.samples >= 3)
     bench.crawler.gate(a).set()
-    with caplog.at_level(logging.INFO):
-        await finished(task)
+    await finished(task)
     lines = [r.getMessage() for r in caplog.records if r.getMessage().startswith("Visit ended")]
     assert len(lines) == 2
     assert all(line.endswith("browser peak 321 MB, cpu 7 s") for line in lines)

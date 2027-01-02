@@ -52,14 +52,20 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: FacebookCrawler-windows
-          path: FacebookCrawler
+          path: app
       - name: Zip the app and create the release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           file="FacebookCrawler-$VERSION-windows.zip"
-          zip -qr "$file" FacebookCrawler
+          # The zip must unpack to one folder, FacebookCrawler, with the program directly in it.
+          if [ "$(ls -A app)" != "FacebookCrawler" ] || [ ! -f app/FacebookCrawler/FacebookCrawler.exe ]; then
+            echo "::error::Bản build không nằm gọn trong một thư mục FacebookCrawler."
+            ls -A app
+            exit 1
+          fi
+          (cd app && zip -qr "../$file" FacebookCrawler)
           sha256sum "$file" > "$file.sha256"
           gh release create "v$VERSION" "$file" "$file.sha256" \
             --target "$GITHUB_SHA" --title "FacebookCrawler $VERSION" --generate-notes

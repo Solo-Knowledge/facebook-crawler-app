@@ -75,6 +75,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: FacebookCrawler-windows
-          path: dist/FacebookCrawler/
+          # The parent folder, so that the download unpacks to one folder, FacebookCrawler.
+          path: dist/
           if-no-files-found: error
           retention-days: 14
