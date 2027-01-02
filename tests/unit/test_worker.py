@@ -7,6 +7,7 @@ import contextlib
 import logging
 import random
 from collections.abc import Awaitable, Callable
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import UUID, uuid4
@@ -189,14 +190,17 @@ def bench(tmp_path: Path) -> Bench:
     return Bench(tmp_path)
 
 
+PATIENCE = 30  # seconds; only a failing test waits this long, a slow Windows runner needs over 5
+
+
 async def until(check: Callable[[], bool]) -> None:
-    async with asyncio.timeout(5):
+    async with asyncio.timeout(PATIENCE):
         while not check():
             await asyncio.sleep(0.005)
 
 
 async def finished(task: asyncio.Task[None]) -> None:
-    async with asyncio.timeout(5):
+    async with asyncio.timeout(PATIENCE):
         await task
 
 
@@ -421,7 +425,7 @@ async def test_stop_one_leaves_the_other_running(bench: Bench) -> None:
     task = start(bench.engine())
     await until(lambda: len(bench.crawler.progressed) == 2)
     await bench.work.stop([a], T0)
-    async with asyncio.timeout(5):
+    async with asyncio.timeout(PATIENCE):
         while [r.target_id for r in (await bench.snapshot()).running] != [b]:
             await asyncio.sleep(0.005)
     assert bench.crawler.running == 1
@@ -450,6 +454,9 @@ async def test_pause_finishes_the_running_visit_and_returns(bench: Bench) -> Non
 
 
 async def test_killed_engine_is_replaced_and_no_group_is_lost(bench: Bench) -> None:
+    loop = asyncio.get_running_loop()
+    threads = ThreadPoolExecutor()
+    loop.set_default_executor(threads)
     a = bench.group(uuid4())
     bench.crawler.gate(a)
     await bench.work.request([a], T0)
@@ -461,6 +468,10 @@ async def test_killed_engine_is_replaced_and_no_group_is_lost(bench: Bench) -> N
     with contextlib.suppress(asyncio.CancelledError):
         await first
     await until(lambda: bench.crawler.running == 0)
+    # A killed process leaves no thread behind, but a cancelled task does: a late `expire`
+    # with the old time would take the hold of the next engine.
+    threads.shutdown(wait=True)
+    loop.set_default_executor(ThreadPoolExecutor())
     bench.crawler.release.clear()
     bench.clock.at += HOLD + timedelta(seconds=1)
     await finished(start(bench.engine()))
