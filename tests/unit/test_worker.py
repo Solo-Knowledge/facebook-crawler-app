@@ -562,6 +562,36 @@ async def test_session_taken_at_the_last_moment_gives_the_group_back(bench: Benc
     assert await results(bench) == [RunResult.COMPLETE]
 
 
+async def test_group_given_back_while_the_queue_is_read_is_not_left_waiting(
+    bench: Bench, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    a = bench.group(uuid4())
+    bench.crawler.fail[a] = SessionBusyError()
+    await bench.work.request([a], T0)
+    engine = bench.engine()
+    read = asyncio.Event()
+    snapshot, discard = bench.work.snapshot, bench.runs.discard
+
+    async def late_snapshot(now: datetime) -> WorkSnapshot:
+        snap = await snapshot(now)
+        if snap.running and not read.is_set():
+            # Read while the group is held; the engine gets it after the group is given back.
+            del bench.crawler.fail[a]
+            read.set()
+            await until(lambda: not engine._visits)
+        return snap
+
+    async def discard_after_read(run_id: UUID) -> None:
+        await read.wait()
+        await discard(run_id)
+
+    monkeypatch.setattr(bench.work, "snapshot", late_snapshot)
+    monkeypatch.setattr(bench.runs, "discard", discard_after_read)
+    await finished(start(engine))
+    assert bench.crawler.started == [a, a]
+    assert (await bench.snapshot()).waiting == ()
+
+
 async def test_leaving_gives_the_group_back_as_interrupted(bench: Bench) -> None:
     a = bench.group(uuid4())
     bench.crawler.gate(a)

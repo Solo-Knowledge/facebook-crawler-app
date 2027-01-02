@@ -130,10 +130,14 @@ class Worker:
                 if self._must_leave():
                     await self._leave()
                     return
+                # A visit that ends during the read may give its group back too late to be
+                # in the snapshot, so only a snapshot read with no visit can say "nothing left".
+                idle = not self._visits
                 snapshot = await self._work.snapshot(now)
                 if not (snapshot.paused or self._halted):
                     await self._fill(snapshot.waiting)
-                if not self._visits and (self._halted or snapshot.paused or not snapshot.waiting):
+                nothing_to_do = self._halted or snapshot.paused or not snapshot.waiting
+                if idle and not self._visits and nothing_to_do:
                     return
                 await asyncio.sleep(self._tick)
         except asyncio.CancelledError:
